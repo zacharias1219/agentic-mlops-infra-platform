@@ -12,8 +12,9 @@ from api.storage.snapshot import Dvc, sha
 from api.registry.models import verify
 from api.monitoring.signals import signals, quality, drift
 
+# The tools "source" and "registry" are replaced by the configured provider's name.
 CATALOG = [
-    ("Ingest", "Tiger Data", "Read 9,000 approved synthetic rows"),
+    ("Ingest", "source", "Read 9,000 approved synthetic rows"),
     ("Validate", "Great Expectations", "Check dates, fields and mature outcomes"),
     ("Prepare", "scikit-learn", "Exclude future information and identifiers"),
     ("Version", "DVC", "Freeze source and dated partitions"),
@@ -21,7 +22,7 @@ CATALOG = [
     ("Evaluate", "scikit-learn", "Reveal the untouched test period"),
     (
         "Register",
-        "W&B",
+        "registry",
         "Reconcile the existing synthetic candidate and verify its bytes",
     ),
     ("Deploy", "MLflow", "Verify the existing private test slot without replacing it"),
@@ -52,11 +53,10 @@ class Steps:
                 "rehearsal.subscriptions", 9000, approved=True, training=True
             )
             frame.to_csv(csv, index=False)
-            if (
-                sha(csv)
-                != "eedc86a69f2af0850e301e174056dcf7642289f50495d726c51a4adcda1b4540"
-            ):
-                raise ValueError("Seed changed")
+            # The registered model was fitted on this exact file.
+            manifest = json.loads((ROOT / "snapshot/manifest.json").read_text())
+            if sha(csv) != manifest["data.csv"]:
+                raise ValueError("Source changed")
             return dict(
                 rows=len(frame),
                 cutoff=str(frame.as_of.max()),

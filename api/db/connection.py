@@ -5,7 +5,7 @@ import psycopg
 container = bool(os.getenv("CONTAINER"))
 
 
-def db():
+def db(user="postgres"):
     password = (
         os.environ["DB_PASSWORD"]
         if container
@@ -14,6 +14,7 @@ def db():
     return psycopg.connect(
         host="db" if container else "127.0.0.1",
         port=5432 if container else 55435,
-        user="postgres",
+        user=user,
+        dbname="postgres",
         password=password,
     )

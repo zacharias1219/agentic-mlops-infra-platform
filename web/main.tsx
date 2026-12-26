@@ -1,8 +1,7 @@
 import { Workspace } from "./workspace";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
-import { Button } from "./pro/button-clean";
-import { TextField } from "./pro/text-field-clean";
+import { Button, TextField } from "./ui/controls";
 import "./style.css";
 
 export async function api(path: string, body?: unknown) {

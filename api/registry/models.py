@@ -1,10 +1,13 @@
 import json
+import os
 import platform
 import re
+import shutil
 import subprocess
+from pathlib import Path
 from typing import Protocol
 
-from api.registry.access import PROJECT, COLLECTION
+from api.registry.access import PROJECT, COLLECTION, readiness
 from api.storage.snapshot import sha
 
 
@@ -18,10 +21,17 @@ def hashes(folder):
 
 
 def verify(folder, receipt):
-    if not re.fullmatch(PROJECT + r"/workspace-churn:v[0-9]+", receipt["artifact"]):
+    if not re.fullmatch(re.escape(PROJECT) + r"/workspace-churn:v[0-9]+", receipt["artifact"]):
         raise PermissionError("Untrusted origin or mutable alias")
     if hashes(folder) != receipt["hashes"] or "model.pkl" not in receipt["hashes"]:
         raise ValueError("Artifact contents changed")
+
+
+def revision():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return os.getenv("GIT_SHA") or "unknown"  # The image has no Git checkout.
 
 
 def package(root, folder):
@@ -41,16 +51,25 @@ def package(root, folder):
     mlflow.sklearn.save_model(model, str(folder), signature=infer_signature(sample, model.predict(sample)),
         serialization_format="cloudpickle", pip_requirements=["scikit-learn=="+sklearn.__version__, "mlflow=="+mlflow.__version__])
     return dict(report=report, runtime=platform.python_version(), manifest=manifest,
-                code=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip())
+                code=revision())
 
 
 class Wandb:
+    label = "W&B"
+    project = PROJECT
+    # A registry is shared with the organization. Without one the model stays in the project.
+    visibility = "organization" if COLLECTION else "project"
+
+    def readiness(self):
+        return readiness()
+
     def publish(self, folder, metadata, visibility):
-        if visibility != "organization":
-            raise PermissionError("Only the existing synthetic collection is approved")
+        if visibility != self.visibility:
+            raise PermissionError("Only the configured destination is approved")
         import wandb
         api = wandb.Api(timeout=15)
-        if not any(r.name=="Churn-Rehearsal-EUOM" and r.visibility==visibility for r in api.registries()):
+        name = COLLECTION and COLLECTION.split("/")[0].removeprefix("wandb-registry-")
+        if COLLECTION and not any(r.name==name and r.visibility==visibility for r in api.registries()):
             raise PermissionError("Registry visibility mismatch")
         with wandb.init(entity=PROJECT.split("/")[0], project=PROJECT.split("/")[1], job_type="synthetic-comparison",
                         settings=wandb.Settings(disable_git=True, save_code=False, disable_code=True, console="off")) as run:
@@ -62,8 +81,11 @@ class Wandb:
             receipt = dict(artifact=version.qualified_name, run=run.url, hashes=metadata["hashes"],
                            visibility=visibility, collection=COLLECTION, version=version.id)
             (folder.parent/"published.json").write_text(json.dumps(receipt))
-            run.link_artifact(version, target_path=COLLECTION, aliases=["workspace-"+run.id])
-            receipt["link"] = COLLECTION+":workspace-"+run.id
+            if COLLECTION:
+                run.link_artifact(version, target_path=COLLECTION, aliases=["workspace-"+run.id])
+                receipt["link"] = COLLECTION+":workspace-"+run.id
+        if not COLLECTION:
+            return receipt
         linked = wandb.Api().artifact(receipt["link"])
         if linked.digest != version.digest:
             raise ValueError("Wrong linked artifact")
@@ -71,10 +93,39 @@ class Wandb:
 
     def fetch(self, receipt, destination):
         import wandb
-        if not re.fullmatch(PROJECT+r"/workspace-churn:v[0-9]+", receipt["artifact"]):
+        if not re.fullmatch(re.escape(PROJECT)+r"/workspace-churn:v[0-9]+", receipt["artifact"]):
             raise PermissionError("Unexpected source")
         version = wandb.Api().artifact(receipt["artifact"])
         if version.id != receipt["version"]:
             raise ValueError("Wrong version")
         version.download(root=str(destination))
+        verify(destination, receipt)
+
+
+class Local:
+    """Keep registered models in the workspace when no W&B account is configured."""
+
+    label = "Local registry"
+    project = "local/churn"
+    visibility = "private"
+
+    def __init__(self, root=Path(".local/registry")):
+        self.root = Path(root)
+
+    def readiness(self):
+        return dict(login=True, tracking="not configured", upload="local", registry=self.label, download="local")
+
+    def publish(self, folder, metadata, visibility):
+        if visibility != self.visibility:
+            raise PermissionError("Only the private local registry is available")
+        self.root.mkdir(parents=True, exist_ok=True)
+        version = f"v{len(list(self.root.glob('v*.json')))}"
+        shutil.copytree(folder, self.root/version)
+        (self.root/(version+".json")).write_text(json.dumps(metadata))
+        return dict(artifact=f"{self.project}/workspace-churn:{version}", run="local", version=version,
+                    hashes=hashes(folder), visibility=visibility, collection=None)
+
+    def fetch(self, receipt, destination):
+        shutil.rmtree(destination, ignore_errors=True)
+        shutil.copytree(self.root/receipt["version"], destination)
         verify(destination, receipt)

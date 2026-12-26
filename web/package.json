@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "tsc --noEmit",
-    "build": "esbuild main.tsx --bundle --jsx=automatic --alias:@licensed=./pro --alias:@/components/ui=./pro --minify --outfile=dist/app.js && cp index.html dist/"
+    "build": "esbuild main.tsx --bundle --jsx=automatic --minify --outfile=dist/app.js && cp index.html dist/"
   },
   "keywords": [],
   "author": "",

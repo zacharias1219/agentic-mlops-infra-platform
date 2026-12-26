@@ -2,13 +2,11 @@ import re
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from api.agents.graph import arrange, plan, supervisor, SKILLS
-from api.connectors.model import Haiku
-from api.connectors.source import Tiger
 from api.db.store import approve, create, db, init, log, read
 from api.jobs.execute import execute
 from api.jobs.stages import CATALOG, DEPENDENCIES, Steps, Operation
-from api.registry.models import Wandb
 from api.serving.local import MLflow
+from api.settings import model, registry, source
 
 router = APIRouter()
 
@@ -43,9 +41,10 @@ def new(body: dict):
         raise HTTPException(
             422, "The synthetic source supports subscription cancellation only."
         )
+    services = {"source": source().label, "registry": registry().label}
     capabilities = {
         name: dict(
-            tool=tool,
+            tool=services.get(tool, tool),
             result=result,
             trigger="After " + CATALOG[i - 1][0] if i else "On approval",
             role="discovery"
@@ -72,7 +71,7 @@ def new(body: dict):
     from psycopg.types.json import Jsonb
 
     key = create(dict(goal=proposal["goal"], question="Preparing the plan"))
-    ordered = arrange(Haiku(), key, proposal["steps"], DEPENDENCIES, log)
+    ordered = arrange(model(), key, proposal["steps"], DEPENDENCIES, log)
     if not ordered:
         log(dict(request=key, step="plan", paused="Plan unavailable"))
         raise HTTPException(503, "Could not verify a plan. No tools ran.")
@@ -89,8 +88,8 @@ def work(key):
         ).fetchone()[0]:
             return
         try:
-            stages = Steps(key, Tiger(), Wandb(), MLflow())
-            graph = supervisor(Haiku(require_approval=True), log, SKILLS.parent / "v4")
+            stages = Steps(key, source(), registry(), MLflow())
+            graph = supervisor(model(require_approval=True), log, SKILLS.parent / "v4")
             for step in read(key)["plan"]["steps"]:
                 snapshot = read(key)
                 if snapshot["approval"] != snapshot["digest"]:

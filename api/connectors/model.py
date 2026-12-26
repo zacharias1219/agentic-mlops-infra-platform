@@ -1,9 +1,11 @@
 import json
+import os
+import re
 import uuid
 from api.db.connection import db
 
-# Includes the rehearsal ledger, pre-migration usage and unresolved reservations.
-OPENING_MICRO_USD = 696086 + 95083 + 182488
+# Spending on the same allowance that this database has no record of.
+OPENING_MICRO_USD = int(os.getenv("OPENING_SPEND_MICRO_USD") or 0)
 
 
 class Haiku:
@@ -61,3 +63,23 @@ class Haiku:
                 "UPDATE calls SET cost=%s,confirmed=true WHERE id=%s", (cost, key)
             )
         return result.content[0].text, cost
+
+
+class Offline:
+    """Fixed rules for running without an API key. It makes no judgement of its own."""
+
+    name = "offline-rules"
+
+    def ask(self, prompt, request):
+        choices = re.search(r"Return only one \w+ from (\[.*?\])\.", prompt)
+        if choices:
+            allowed = re.findall(r"'(\w+)'", choices[1])
+            return ("RUN" if "RUN" in allowed else allowed[0]), 0
+        # Otherwise this is the plan. Order the steps so dependencies come first.
+        waiting = json.JSONDecoder().raw_decode(prompt[prompt.index("{") :])[0]
+        order = []
+        while waiting:
+            ready = next(n for n, needs in waiting.items() if set(needs) <= set(order))
+            order.append(ready)
+            del waiting[ready]
+        return json.dumps(order), 0

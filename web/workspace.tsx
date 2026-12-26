@@ -7,7 +7,6 @@ import {
   AiBrain01Icon,
   CheckmarkBadge01Icon,
   Analytics01Icon,
-  Folder01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   Home,
@@ -18,9 +17,11 @@ import {
   Evals,
   Monitor,
   AppShell,
-  sections,
+  Shell,
+  type ShellState,
 } from "./screens";
-import { Button } from "./pro/button-clean";
+import { Button } from "./ui/controls";
+import type { Check } from "./ui/evals";
 import { activity } from "./activity";
 import { api } from "./main";
 
@@ -45,20 +46,6 @@ const nav = [
 const project = "Customer churn";
 const goal = "Predict which subscribers will cancel in the next 30 days.";
 const percent = (v: number) => (v == null ? "—" : +(100 * v).toFixed(1) + "%");
-const types = [
-  "schedule",
-  "validate",
-  "calc",
-  "database",
-  "agent",
-  "validate",
-  "database",
-  "http",
-  "http",
-  "agent",
-  "validate",
-  "agent",
-];
 const titles: Record<string, string> = {
   Prepare: "Prepare features",
   Version: "Version data",
@@ -77,12 +64,15 @@ export function Workspace() {
   const [report, measure] = useState<any>({}),
     [link, connect] = useState<any>(),
     [notice, say] = useState("");
+  const [providers, provide] = useState<any>();
   const [panel, open] = useState<ReactNode>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = item?.id,
     plan = item?.plan,
     ops = item?.operations || {},
     last = item?.events.at(-1);
+  const tool = (name: string) =>
+    plan?.steps?.find((s: any) => s.name === name)?.tool;
   const result = (name: string) => ops[name]?.receipt?.result;
   const done = Object.values(ops).filter(
       (o: any) => o.status === "done",
@@ -126,6 +116,7 @@ export function Workspace() {
   }
   useEffect(() => {
     act(async () => {
+      provide(await api("providers"));
       const keys = await api("requests");
       list(keys);
       const k = localStorage.getItem("request");
@@ -203,14 +194,18 @@ export function Workspace() {
           Request {id.slice(0, 8)} · {done}/12 verified
         </p>
         <p>
-          Read 9,000 synthetic subscriptions from Tiger Data. Compare two
-          classifiers locally, check the pinned W&amp;B artifact and private
-          MLflow service, and compare one retrained candidate.
+          Read 9,000 synthetic subscriptions (source: {tool("Ingest")}). Compare
+          two classifiers locally, check the pinned model (registry:{" "}
+          {tool("Register")}) and private MLflow service, and compare one
+          retrained candidate.
         </p>
         <p>
           Demo only · 150 contacts per 1,000. Estimated benefit 10 units per
-          cancellation caught and cost 2 per contact. Haiku calls count against
-          the shared $5 limit. No publication or promotion.
+          cancellation caught and cost 2 per contact.{" "}
+          {providers?.model === "offline-rules"
+            ? "Fixed rules decide each step. No AI model is called."
+            : `${providers?.model} calls count against the shared $5 limit.`}{" "}
+          No publication or promotion.
         </p>
         {paused && (
           <p>
@@ -243,9 +238,9 @@ export function Workspace() {
       <>
         <h2>{name}</h2>
         <p>
-          Read schema and up to five rows from rehearsal.subscriptions. Verify
-          W&amp;B sign-in, tracking and registry access separately. No
-          provisioning or upload.
+          Read the schema and up to five rows from rehearsal.subscriptions in{" "}
+          {providers?.source}. Check {providers?.registry} separately. Nothing is
+          created or uploaded.
         </p>
         {link && <Detail value={link} />}
         <Button
@@ -262,7 +257,7 @@ export function Workspace() {
                   <Detail value={r} />
                 </>,
               );
-            }, "Checking both services…")
+            }, "Checking connections…")
           }
         >
           Allow sample and check connections
@@ -271,8 +266,7 @@ export function Workspace() {
     );
   }
   const nodes = (plan?.steps || []).map((s: any, i: number) => {
-    const row = Math.floor(i / 3),
-      state = ops[s.name]?.status;
+    const state = ops[s.name]?.status;
     const role =
       item.events.findLast(
         (e: any) =>
@@ -280,7 +274,6 @@ export function Workspace() {
       )?.choice || s.role;
     return {
       id: s.name,
-      type: types[i],
       title: i + 1 + ". " + (titles[s.name] || s.name),
       owner: role + " agent",
       status:
@@ -304,19 +297,8 @@ export function Workspace() {
               ? "Dated splits"
               : s.trigger),
       why: s.result,
-      x: (row % 2 ? 2 - (i % 3) : i % 3) * 315,
-      y: row * 185,
-      config: { source: s.trigger, instructions: s.result },
     };
   });
-  const edges = nodes
-    .slice(1)
-    .map((n: any, i: number) => ({
-      id: "e" + i,
-      from: nodes[i].id,
-      to: n.id,
-      port: "out",
-    }));
   function step(name: string) {
     const s = plan.steps.find((x: any) => x.name === name);
     if (!s) return;
@@ -360,15 +342,13 @@ export function Workspace() {
       </>,
     );
   }
-  const shell: any = {
+  const shell: ShellState = {
     nav: nav.slice(0, 2),
     groups: [{ label: "Project · Synthetic", items: nav.slice(2) }],
     active: pages[page],
     workspace: project,
     workspaceMeta: "Private · Synthetic data",
-    user: { name: "Ayush Singh" },
-    sideCards: false,
-    chats: undefined,
+    user: "Owner",
     onNavigate: navigate,
     logout: () => act(async () => {
       await api("logout", {});
@@ -379,7 +359,6 @@ export function Workspace() {
     review,
     inspect,
     finished,
-    version,
     runStatus: finished
       ? "Done"
       : active
@@ -393,44 +372,61 @@ export function Workspace() {
         ? done + "/12 verified"
         : "12 proposed steps",
     requests: ids.map((k) => ({
-      label: "Request · " + k.slice(0, 8),
-      icon: Folder01Icon,
+      id: k,
+      label: k.slice(0, 8),
       checked: k === id,
       onSelect: () => act(() => select(k)),
     })),
   };
-  (window as any).shell = shell;
   function render() {
     if (page === 0) return <Home title="What would you like to predict?" />;
     if (page === 1) {
-      const included = [
-        "Tiger Data",
-        "DVC",
-        "MLflow",
-        "Weights & Biases",
-        "Evidently",
+      const sections = [
+        {
+          label: "Data",
+          items: [
+            {
+              name: providers?.source ?? "Data source",
+              description: "Read synthetic subscription records.",
+              connected: link?.read === "verified" || !!result("Ingest"),
+            },
+            {
+              name: "DVC",
+              description: "Freeze the exact data behind each model.",
+              connected: true,
+            },
+          ],
+        },
+        {
+          label: "Models",
+          items: [
+            {
+              name: providers?.registry ?? "Model registry",
+              description: "Keep registered model versions.",
+              connected: link?.tracking?.login === true || !!result("Register"),
+            },
+            {
+              name: "MLflow",
+              description: "Serve the pinned candidate privately.",
+              connected: true,
+            },
+            {
+              name: "Evidently",
+              description: "Compare new inputs with the training period.",
+              connected: true,
+            },
+            {
+              name: providers?.model ?? "Agent model",
+              description:
+                providers?.model === "offline-rules"
+                  ? "Fixed rules, no AI. Add an Anthropic key to use agents."
+                  : "Plans the steps and reviews each one.",
+              connected: !!providers,
+            },
+          ],
+        },
       ];
-      const catalogs = sections.map((g: any) => ({
-        ...g,
-        items: g.items
-          .filter((a: any) => included.includes(a.name))
-          .map((a: any) => ({
-            ...a,
-            connected:
-              a.name === "Tiger Data"
-                ? link?.read === "verified" || !!result("Ingest")
-                : a.name === "Weights & Biases"
-                  ? link?.tracking?.login === true || !!result("Register")
-                  : true,
-            description:
-              a.name === "MLflow"
-                ? "Serve the pinned candidate privately."
-                : a.name === "Tiger Data"
-                  ? "Read synthetic subscription records."
-                  : a.description,
-          })),
-      }));
-      return <Connect key={JSON.stringify(link)} sections={catalogs} />;
+      return <Connect sections={sections} />;
     }
     if (!id)
       return (
@@ -461,66 +457,55 @@ export function Workspace() {
       ];
       const entry = {
         id: "review",
-        kind: question ? "decision" : "approval",
         question: question || "Review the training plan",
         context: question
           ? "Choose the event to predict over the next 30 days. Inactivity requires future usage records."
           : "Review the exact source, model allowance and local scope before starting.",
-        task: project,
-        at: Date.parse(item.events[0].at),
-        unread: true,
         options: question ? options : undefined,
         facts: question
           ? undefined
           : [
-              { label: "Source", value: "Tiger Data · 9,000 synthetic rows" },
+              {
+                label: "Source",
+                value: tool("Ingest") + " · 9,000 synthetic rows",
+              },
               { label: "Scope", value: "Local checks only" },
             ],
       };
       return (
-        <Inbox defaultOpenArtifacts={[]} suggested={[]} artifacts={{}}
+        <Inbox
           key={id}
           items={finished ? [] : [entry]}
-          running={active ? 1 : 0}
-          tasks={{
-            [project]: {
-              goal,
-              project: "Retention",
-              status: finished ? "done" : "paused",
-              started: new Date(entry.at).toLocaleDateString(),
-              steps: [
-                { label: "Confirm the target", done: !question },
-                { label: "Review the plan", done: !!item.approval },
-                { label: "Verify all steps", done: finished },
-              ],
-              artifacts: [],
-            },
+          task={{
+            goal,
+            steps: [
+              { label: "Confirm the target", done: !question },
+              { label: "Review the plan", done: !!item.approval },
+              { label: "Verify all steps", done: finished },
+            ],
           }}
-          onDecide={(_: string, a: any) => {
+          onDecide={(answer) => {
             if (!question) {
-              if (a === "decline") permission(true);
+              if (answer === "decline") permission(true);
               else review();
-            } else
+            } else if (answer !== "decline")
               submit(
-                a.text ||
-                  (a.option === "idle" ? "Predict 30-day inactivity" : goal),
+                answer.text ||
+                  (answer.option === "idle" ? "Predict 30-day inactivity" : goal),
               );
           }}
-          onNavigate={navigate}
         />
       );
     }
     if (page === 3)
-      return <Flow project={project} nodes={nodes} edges={edges} />;
+      return <Flow nodes={nodes} />;
     if (page === 4)
       return (
         <Agents
-          project={project}
           {...activity(item, nodes, finished)}
-          onRunControl={(a: string) =>
-            a === "stop" || a === "pause" ? permission(true) : review()
+          onRunControl={(action) =>
+            action === "stop" ? permission(true) : review()
           }
-          onResolve={review}
         />
       );
     const scores = result("Experiment"),
@@ -544,26 +529,21 @@ export function Workspace() {
           input,
           expected: "Pass",
           output: ok ? "Pass" : "Fail",
-          score: Number(ok),
-          prevScore: NaN,
-          prev: "—",
-          ms: NaN,
         }),
       );
-      shell.stats = ["recall", "precision", "f1", "auc"].map((k, i) => {
+      const stats = ["recall", "precision", "f1", "auc"].map((k, i) => {
         const diff = 100 * (challenger[k] - baseline[k]);
         return {
           label: ["Recall", "Precision", "F1 score", "ROC AUC"][i],
           value: percent(challenger[k]),
-          delta: (diff > 0 ? "+" : "") + diff.toFixed(1) + " pts",
           good: diff >= 0,
-          note: "vs baseline · " + percent(baseline[k]),
+          note: `${(diff > 0 ? "+" : "") + diff.toFixed(1)} pts vs baseline`,
         };
       });
-      shell.lastRun = new Date(
+      const lastRun = new Date(
         item.events.find((e: any) => e.step === "Evaluate" && e.receipt).at,
       ).toLocaleString();
-      shell.summary =
+      const summary =
         test.caught +
         " of " +
         (test.caught + test.missed) +
@@ -572,34 +552,11 @@ export function Workspace() {
         " missed · " +
         test.false_alarms +
         " false alarms";
-      shell.comparison = (
-        <>
-          <b>What changed in {version}?</b>
-          <div>
-            Baseline · Logistic regression
-            <div>
-              Cutoff {baseline.cutoff} · {baseline.caught} caught ·{" "}
-              {baseline.false_alarms} false alarms
-            </div>
-          </div>
-          <div>
-            Challenger · Boosted trees
-            <div>
-              Cutoff {challenger.cutoff} · {challenger.caught} caught ·{" "}
-              {challenger.false_alarms} false alarms
-            </div>
-          </div>
-          <div>
-            Both models used the same five features and 1,000 held-out
-            subscribers. Validation selected the {scores.winner.name} under the
-            150-contact limit.
-          </div>
-          <Button variant="ghost" onClick={() => step("Experiment")}>
-            Compare all cutoffs
-          </Button>
-        </>
-      );
-      shell.checks = () =>
+      const row = (name: string, m: any) => ({
+        name,
+        values: [m.cutoff, m.caught, m.missed, m.false_alarms, percent(m.f1)],
+      });
+      const recheck = () =>
         act(async () => {
           const r = await api("requests/" + id + "/report");
           measure(r);
@@ -614,7 +571,7 @@ export function Workspace() {
             </>,
           );
         }, "Rechecking frozen data…");
-      shell.check = (c: any) =>
+      const inspectCheck = (c: Check) =>
         open(
           <>
             <h2>{c.input}</h2>
@@ -626,31 +583,30 @@ export function Workspace() {
         );
       return (
         <Evals
-          title="Churn · W&B"
-          model="Boosted trees"
-          versions={[
-            {
-              label: "Baseline",
-              rate: +(baseline.recall * 100).toFixed(1),
-              edited: "Logistic regression",
-            },
-            {
-              label: version,
-              rate: +(challenger.recall * 100).toFixed(1),
-              edited: "Boosted trees",
-            },
+          title={"Churn " + version}
+          lastRun={lastRun}
+          summary={summary}
+          stats={stats}
+          models={[
+            row("Baseline · logistic regression", baseline),
+            row("Challenger · boosted trees", challenger),
           ]}
           cases={cases}
-          change={{
-            original: "Logistic regression",
-            suggested: "Boosted trees",
-          }}
-        />
+          onRun={recheck}
+          onCheck={inspectCheck}
+        >
+          <p>
+            Both models used the same five features and 1,000 held-out
+            subscribers. Validation selected the {scores.winner.name} under the
+            150-contact limit.{" "}
+            <Button variant="ghost" onClick={() => step("Experiment")}>
+              Compare all cutoffs
+            </Button>
+          </p>
+        </Evals>
       );
     }
-    const latency = report.latency || [],
-      values = latency.map((r: any) => r[1]),
-      flagged = report.flagged,
+    const flagged = report.flagged,
       success = health.success,
       errors = health.errors;
     const stats = [
@@ -661,7 +617,7 @@ export function Workspace() {
         "Error rate",
         success != null && errors != null && success + errors ? percent(errors / (success + errors)) : "—",
       ],
-    ].map(([label, value]) => ({ label, value: String(value), bars: label === "Flagged later" ? flagged.slice(4) : [] }));
+    ].map(([label, value]) => ({ label, value: String(value) }));
     const breakdown = [
       ["Successful requests", success],
       ["Failed requests", errors],
@@ -669,15 +625,11 @@ export function Workspace() {
       ["Known outcomes", change.outcomes.known],
       ["Unknown outcomes", change.outcomes.unknown],
       ["Later F1", percent(change.outcomes.metrics.f1)],
-    ].map(([label, value]) => ({ label, value: String(value ?? "—"), spark: [] }));
-    const products = Object.entries(change.drift.p_values).map(
-      ([label, p]: any) => ({
-        label,
-        value: "p " + p.toPrecision(2),
-        share: 100 * (1 - p),
-      }),
+    ].map(([label, value]) => ({ label, value: String(value ?? "—") }));
+    const drift = Object.entries<number>(change.drift.p_values).map(
+      ([label, p]) => ({ label, p }),
     );
-    shell.monitorActions = (
+    const actions = (
       <>
         <Button variant="secondary" onClick={() => step("Monitor")}>
           Service details
@@ -708,45 +660,35 @@ export function Workspace() {
         </Button>
       </>
     );
-    shell.axis = flagged.map(
+    const batches = flagged.map(
       (_: any, i: number) =>
         "P" + (6 + Math.floor(i / 4)) + " · " + ((i % 4) + 1),
     );
-    shell.flagged = flagged.reduce((a: number, b: number) => a + b, 0);
-    shell.highRisk = [{ label: "Flagged", values: flagged, color: "#4fb0fe" }];
-    shell.latency =
-      values.at(-1) ?? (health.p95 == null ? NaN : health.p95 * 1000);
-    shell.dates = latency.map((r: any) =>
-      new Date(r[0] * 1000).toLocaleTimeString(),
-    );
-    shell.latencies = values.length
-      ? [{ label: "p95", values, color: "#4fb0fe" }]
-      : [];
-    shell.outcomes = (
-      <div className="outcomes">
-        Each batch contains 250 held-out or later subscribers. Drift checks use
-        p &lt; 0.05. F1 changed from {percent(test.f1)} to{" "}
-        {percent(change.outcomes.metrics.f1)}.{" "}
-        <Button variant="ghost" onClick={() => step("Retrain")}>
-          Retraining · {result("Retrain")?.decision || "Pending"}
-        </Button>
-      </div>
-    );
     return (
       <Monitor
+        actions={actions}
         stats={stats}
-        breakdown={breakdown}
-        products={products}
-        channels={Object.entries(report.by_plan).map(([label, values], i) => ({
-          label,
-          values,
-          color: ["#4fb0fe", "#fd3999", "#9443ee"][i],
-        }))}
-      />
+        details={breakdown}
+        drift={drift}
+        batches={batches}
+        flagged={flagged}
+        plans={Object.entries<number[]>(report.by_plan).map(
+          ([label, values]) => ({ label, values }),
+        )}
+        latency={report.latency || []}
+      >
+        <p>
+          Drift checks use p &lt; 0.05. F1 changed from {percent(test.f1)} to{" "}
+          {percent(change.outcomes.metrics.f1)}.{" "}
+          <Button variant="ghost" onClick={() => step("Retrain")}>
+            Retraining · {result("Retrain")?.decision || "Pending"}
+          </Button>
+        </p>
+      </Monitor>
     );
   }
   return (
-    <>
+    <Shell.Provider value={shell}>
       {render()}
       {notice && (
         <button className="notice" onClick={() => say("")}>
@@ -761,6 +703,6 @@ export function Workspace() {
           </Button>
         </footer>
       </dialog>
-    </>
+    </Shell.Provider>
   );
 }
