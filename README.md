@@ -6,7 +6,7 @@ Describe a prediction goal, approve the plan, and agents run a 12-step ML pipeli
 
 You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker with Compose. No accounts are required.
 
-1. Copy `.env.example` to `.env`. Set `OWNER_PASSWORD` (12 characters or more) and `DB_PASSWORD`.
+1. Copy `.env.example` to `.env`. Set `OWNER_PASSWORD` (12 characters or more) and `DB_PASSWORD`. Use letters and digits only, and keep `DB_PASSWORD` the same after the first start.
 2. Run `docker compose up --build`. The first build downloads several large packages and takes a few minutes.
 3. Open http://127.0.0.1:18180 and sign in with your `OWNER_PASSWORD`.
 4. Choose **Predict churn**, then **Review approvals**, then **Approve and run**.

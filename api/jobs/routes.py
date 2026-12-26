@@ -71,13 +71,29 @@ def new(body: dict):
     from psycopg.types.json import Jsonb
 
     key = create(dict(goal=proposal["goal"], question="Preparing the plan"))
-    ordered = arrange(model(), key, proposal["steps"], DEPENDENCIES, log)
-    if not ordered:
-        log(dict(request=key, step="plan", paused="Plan unavailable"))
-        raise HTTPException(503, "Could not verify a plan. No tools ran.")
-    proposal["steps"] = ordered
+    errors = []
+
+    def record(event):
+        errors.append(event.get("error"))
+        log(event)
+
+    ordered = arrange(model(), key, proposal["steps"], DEPENDENCIES, record)
+    if ordered:
+        proposal["steps"] = ordered
+    else:
+        proposal = dict(
+            goal=proposal["goal"], question="No plan was made. What should we predict?"
+        )
     with db() as c:
         c.execute("UPDATE requests SET plan=%s WHERE id=%s", (Jsonb(proposal), key))
+    if not ordered:
+        log(dict(request=key, step="plan", paused="Plan unavailable"))
+        reason = (
+            "Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env."
+            if "AuthenticationError" in errors
+            else "Could not verify a plan."
+        )
+        raise HTTPException(503, reason + " No tools ran.")
     return read(key)
 
 

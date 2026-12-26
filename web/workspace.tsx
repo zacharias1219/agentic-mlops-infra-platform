@@ -94,7 +94,7 @@ export function Workspace() {
       await fn();
       say("");
     } catch (e) {
-      say(String(e));
+      say(e instanceof Error ? e.message : String(e));
     }
   }
   function navigate(label: string) {

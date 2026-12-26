@@ -120,6 +120,8 @@ class Local:
             raise PermissionError("Only the private local registry is available")
         self.root.mkdir(parents=True, exist_ok=True)
         version = f"v{len(list(self.root.glob('v*.json')))}"
+        # A folder without its .json file is a copy that was interrupted.
+        shutil.rmtree(self.root/version, ignore_errors=True)
         shutil.copytree(folder, self.root/version)
         (self.root/(version+".json")).write_text(json.dumps(metadata))
         return dict(artifact=f"{self.project}/workspace-churn:{version}", run="local", version=version,

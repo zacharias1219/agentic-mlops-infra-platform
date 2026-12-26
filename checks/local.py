@@ -56,6 +56,8 @@ with TemporaryDirectory() as tmp:
     denied(PermissionError, lambda: store.publish(root / "bundle", {}, "organization"))
     receipt = store.publish(root / "bundle", {}, "private")
     store.fetch(json.loads(json.dumps(receipt)), root / "download")
+    # An interrupted copy has no .json file and is replaced.
+    (root / "registry/v1").mkdir()
     assert store.publish(root / "bundle", {}, "private")["version"] == "v1"
     (root / "registry/v0/model.pkl").write_bytes(b"changed")
     denied(ValueError, lambda: store.fetch(receipt, root / "download"))

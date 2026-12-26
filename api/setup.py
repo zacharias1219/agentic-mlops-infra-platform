@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 
 from api.auth import verifier
 from api.connectors.source import Bundled, TABLE
@@ -70,6 +71,8 @@ def first_model():
             "An earlier upload was not confirmed. Check it in W&B, then reset the "
             "workspace (see README)."
         )
+    # An interrupted first start can leave a half-finished model behind.
+    shutil.rmtree(ROOT / "bundle", ignore_errors=True)
     csv = ROOT / "source.csv"
     source().read(TABLE, 9000, approved=True, training=True).to_csv(csv, index=False)
     archive = Dvc(ROOT / "snapshot", ROOT / "archive")
