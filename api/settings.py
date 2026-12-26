@@ -19,8 +19,9 @@ def registry():
 
 
 def model(require_approval=False):
-    from api.connectors.model import Haiku, Offline
+    from api.connectors.model import Groq, Haiku, Offline
 
-    if os.getenv("ANTHROPIC_API_KEY"):
-        return Haiku(require_approval=require_approval)
+    for provider in (Haiku, Groq):
+        if os.getenv(provider.key):
+            return provider(require_approval=require_approval)
     return Offline()

@@ -1,26 +1,48 @@
 import json
+import math
 import os
 import re
+import time
 import uuid
+
+import httpx
+
 from api.db.connection import db
 
 # Spending on the same allowance that this database has no record of.
 OPENING_MICRO_USD = int(os.getenv("OPENING_SPEND_MICRO_USD") or 0)
 
 
-class Haiku:
-    name = "claude-haiku-4-5-20251001"
+class AuthenticationError(Exception):
+    """The provider does not accept the API key."""
+
+
+class RateLimitError(Exception):
+    """The provider's request or token limit is used up."""
+
+
+class Paid:
+    """Reserve the highest possible cost before each call, then record the actual cost."""
+
+    # Set by each provider. Prices are USD per million tokens, so also micro-USD per token.
+    name = label = key = None
+    input_price = output_price = max_tokens = 0
+    rejected = ()  # Errors that mean the provider did no work and charges nothing.
 
     def __init__(self, ceiling=5_000_000, require_approval=False):
-        import anthropic
-
         self.require_approval = require_approval
-        self.client = anthropic.Anthropic(max_retries=0, timeout=40)
         self.ceiling = min(5_000_000, ceiling)
+
+    def complete(self, prompt):
+        """Return the reply, input tokens and output tokens."""
+        raise NotImplementedError
+
+    def price(self, tokens_in, tokens_out):
+        return math.ceil(tokens_in * self.input_price + tokens_out * self.output_price)
 
     def ask(self, prompt, request):
         key = uuid.uuid4().hex
-        reserve = len(json.dumps(prompt).encode()) * 2 + 2000 + 5 * 350
+        reserve = self.price(len(json.dumps(prompt).encode()) * 2 + 2000, self.max_tokens)
         with db() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(483044)")
             conn.execute(
@@ -48,21 +70,83 @@ class Haiku:
             conn.execute(
                 "INSERT INTO calls VALUES (%s,%s,%s,false)", (key, request, reserve)
             )
-        result = self.client.messages.create(
-            model=self.name,
-            max_tokens=350,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        self.usage = dict(
-            input_tokens=result.usage.input_tokens,
-            output_tokens=result.usage.output_tokens,
-        )
-        cost = result.usage.input_tokens + 5 * result.usage.output_tokens
+        try:
+            reply, tokens_in, tokens_out = self.complete(prompt)
+        except self.rejected:
+            with db() as conn:
+                conn.execute("DELETE FROM calls WHERE id=%s", (key,))
+            raise
+        self.usage = dict(input_tokens=tokens_in, output_tokens=tokens_out)
+        cost = self.price(tokens_in, tokens_out)
         with db() as conn:
             conn.execute(
                 "UPDATE calls SET cost=%s,confirmed=true WHERE id=%s", (cost, key)
             )
-        return result.content[0].text, cost
+        return reply, cost
+
+
+class Haiku(Paid):
+    name = "claude-haiku-4-5-20251001"
+    label, key = "Anthropic", "ANTHROPIC_API_KEY"
+    input_price, output_price, max_tokens = 1, 5, 350
+
+    def __init__(self, **options):
+        import anthropic
+
+        super().__init__(**options)
+        self.client = anthropic.Anthropic(max_retries=0, timeout=40)
+        self.rejected = (anthropic.AuthenticationError, anthropic.RateLimitError)
+
+    def complete(self, prompt):
+        result = self.client.messages.create(
+            model=self.name,
+            max_tokens=self.max_tokens,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return (
+            result.content[0].text,
+            result.usage.input_tokens,
+            result.usage.output_tokens,
+        )
+
+
+class Groq(Paid):
+    name = "openai/gpt-oss-120b"
+    label, key = "Groq", "GROQ_API_KEY"
+    # The model reasons before it answers, and that counts as output.
+    input_price, output_price, max_tokens = 0.33, 0.71, 1000
+    rejected = (AuthenticationError, RateLimitError)
+
+    def complete(self, prompt):
+        for attempt in range(5):
+            response = httpx.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                headers={"Authorization": "Bearer " + os.environ[self.key]},
+                json=dict(
+                    model=self.name,
+                    messages=[{"role": "user", "content": prompt}],
+                    max_completion_tokens=self.max_tokens,
+                    reasoning_effort="low",
+                ),
+                timeout=40,
+            )
+            if response.status_code != 429:
+                break
+            # The per-minute limit clears in seconds. The daily one is not worth waiting for.
+            wait = float(response.headers.get("retry-after") or 5)
+            if wait > 60 or attempt == 4:
+                raise RateLimitError
+            time.sleep(wait)
+        if response.status_code == 401:
+            raise AuthenticationError
+        response.raise_for_status()
+        result = response.json()
+        usage = result["usage"]
+        return (
+            result["choices"][0]["message"]["content"] or "",
+            usage["prompt_tokens"],
+            usage["completion_tokens"],
+        )
 
 
 class Offline:

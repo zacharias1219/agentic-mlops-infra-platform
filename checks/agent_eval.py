@@ -5,7 +5,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from api.agents.graph import SKILLS, supervisor
-from api.connectors.model import Haiku
+from api.settings import model as configured
 
 fixture = Path("fixtures/agent_cases.json")
 cases = json.loads(fixture.read_text())
@@ -16,7 +16,7 @@ output = Path(".local") / (
 output.mkdir(exist_ok=False)
 (output / "fixture.sha256").write_text(hashlib.sha256(fixture.read_bytes()).hexdigest())
 versions = sys.argv[2:] or ["v4"]
-model = Haiku()
+model = configured()
 
 
 def run(pair):

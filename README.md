@@ -19,9 +19,11 @@ Each account is optional. Add it to `.env` and run `docker compose up` again.
 
 | Setting | Without it | With it |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Fixed rules approve each step. No AI is involved. | Claude Haiku plans and reviews the steps, up to $5 in total. |
+| `ANTHROPIC_API_KEY` or `GROQ_API_KEY` | Fixed rules approve each step. No AI is involved. | An AI model plans and reviews the steps, up to $5 in total. Anthropic uses Claude Haiku 4.5, Groq uses GPT-OSS 120B. |
 | `TIGER_READ_DSN` | A bundled sample database holds the data. | The data is read from your Tiger Data service. |
 | `WANDB_API_KEY` and `WANDB_PROJECT` | Models are registered on your computer. | Models and results are uploaded to your Weights & Biases project. |
+
+**Groq** keys come from [console.groq.com](https://console.groq.com/keys). One pipeline run makes about 37 calls and takes a few minutes, because the app waits when it reaches Groq's per-minute limit. If your daily limit runs out, the run pauses and you can resume it later. See [your limits](https://console.groq.com/settings/limits).
 
 **Tiger Data** must hold the sample table first. Load it once with a connection string that can write:
 

@@ -77,7 +77,8 @@ def new(body: dict):
         errors.append(event.get("error"))
         log(event)
 
-    ordered = arrange(model(), key, proposal["steps"], DEPENDENCIES, record)
+    agent = model()
+    ordered = arrange(agent, key, proposal["steps"], DEPENDENCIES, record)
     if ordered:
         proposal["steps"] = ordered
     else:
@@ -88,11 +89,11 @@ def new(body: dict):
         c.execute("UPDATE requests SET plan=%s WHERE id=%s", (Jsonb(proposal), key))
     if not ordered:
         log(dict(request=key, step="plan", paused="Plan unavailable"))
-        reason = (
-            "Anthropic rejected the API key. Check ANTHROPIC_API_KEY in .env."
-            if "AuthenticationError" in errors
-            else "Could not verify a plan."
-        )
+        reason = "Could not verify a plan."
+        if "AuthenticationError" in errors:
+            reason = f"{agent.label} rejected the API key. Check {agent.key} in .env."
+        elif "RateLimitError" in errors:
+            reason = f"Your {agent.label} request limit is used up. Try again later."
         raise HTTPException(503, reason + " No tools ran.")
     return read(key)
 

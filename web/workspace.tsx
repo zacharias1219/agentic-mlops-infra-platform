@@ -209,7 +209,10 @@ export function Workspace() {
         </p>
         {paused && (
           <p>
-            Paused · {last.paused || last.receipt?.error || "Unknown outcome"}
+            Paused ·{" "}
+            {last.paused === "RateLimitError"
+              ? "The AI provider's request limit is used up. Resume later."
+              : last.paused || last.receipt?.error || "Unknown outcome"}
           </p>
         )}
         <footer>
@@ -419,7 +422,7 @@ export function Workspace() {
               name: providers?.model ?? "Agent model",
               description:
                 providers?.model === "offline-rules"
-                  ? "Fixed rules, no AI. Add an Anthropic key to use agents."
+                  ? "Fixed rules, no AI. Add an Anthropic or Groq key to use agents."
                   : "Plans the steps and reviews each one.",
               connected: !!providers,
             },
