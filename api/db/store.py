@@ -29,7 +29,7 @@ def init():
           author text NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
         CREATE TABLE IF NOT EXISTS connections(
           workspace text REFERENCES workspaces, kind text CHECK (kind IN ('source','registry','model')),
-          provider text NOT NULL CHECK (provider IN ('environment','built-in')), PRIMARY KEY(workspace, kind));
+          provider text NOT NULL CHECK (provider IN ('environment','built-in','file')), PRIMARY KEY(workspace, kind));
 
         INSERT INTO accounts VALUES('owner','') ON CONFLICT DO NOTHING;
         WITH first AS (INSERT INTO workspaces(id,name) VALUES('main','Customer churn')
@@ -58,6 +58,12 @@ def init():
             UPDATE calls SET workspace='main' WHERE request IN (SELECT id FROM requests);
             DROP TABLE IF EXISTS owner_sessions, owner_attempts;
             """)
+        allowed = c.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                            "WHERE conrelid='connections'::regclass AND conname='connections_provider_check'").fetchone()
+        if allowed and "file" not in allowed[0]:  # Made before CSV files could be chosen.
+            c.execute("""
+            ALTER TABLE connections DROP CONSTRAINT connections_provider_check,
+              ADD CONSTRAINT connections_provider_check CHECK (provider IN ('environment','built-in','file'))""")
 
 
 def fingerprint(plan):

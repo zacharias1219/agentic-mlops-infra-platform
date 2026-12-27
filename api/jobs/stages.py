@@ -52,8 +52,8 @@ class Steps:
         csv = root / "source.csv"
         frozen = root / "snapshot"
         if name == "Ingest":
-            frame = self.source.read(
-                "rehearsal.subscriptions", 9000, approved=True, training=True
+            frame, lineage = self.source.snapshot(
+                "rehearsal.subscriptions", approved=True
             )
             frame.to_csv(csv, index=False)
             # The registered model was fitted on this exact file.
@@ -66,6 +66,7 @@ class Steps:
                 duplicates=0,
                 excluded=0,
                 sha256=sha(csv),
+                lineage=lineage,
             )
         data = pd.read_csv(csv)
         if name == "Validate":

@@ -37,7 +37,8 @@ state = supervisor(Offline(), events.append, SKILLS.parent / "v4").invoke(
 assert (state["route"], state["final"]) == ("training", "RUN")
 assert not any("error" in e or e.get("choice") == "invalid" for e in events)
 
-with patch.dict(os.environ, clear=True):
+with patch.dict(os.environ, clear=True), patch.object(settings, "provider", return_value="environment"):
+    assert settings.source("main").label == "Sample database"
     assert settings.environment_source().label == "Sample database"
     assert settings.environment_registry().label == "Local registry"
     assert settings.environment_model().name == "offline-rules"
@@ -48,6 +49,8 @@ with patch.dict(os.environ, clear=True):
     assert settings.environment_model().label == "Anthropic"
     os.environ["TIGER_READ_DSN"] = "postgresql://example"
     assert settings.environment_source().label == "Tiger Data"
+    assert settings.source("main").label == "Tiger Data"
+    assert settings.source("another").label == "Sample database"
     assert settings.starter() != settings.environment_kit()
     os.environ["WANDB_API_KEY"] = "example"
     denied(RuntimeError, settings.environment_registry)

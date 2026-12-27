@@ -1,3 +1,4 @@
+"""Check the original hosted Tiger Data rehearsal. Needs its Tiger account."""
 from unittest.mock import patch
 from api.connectors.source import Tiger, TABLE
 from api.registry.access import readiness
@@ -6,7 +7,7 @@ import psycopg
 source = Tiger()
 for table, limit, consent in [(TABLE, 6, True), ("other", 1, True), (TABLE, 1, False)]:
     try:
-        source.read(table, limit, approved=consent)
+        source.sample(table, limit, approved=consent)
         raise AssertionError("Unauthorized read")
     except PermissionError:
         pass
@@ -17,7 +18,7 @@ with patch("api.connectors.source.tiger", return_value="[]"):
     except ConnectionError:
         pass
 print(readiness(), flush=True)
-with source.connect() as conn:
+with source.session() as conn:
     try:
         conn.execute("UPDATE rehearsal.subscriptions SET tenure=tenure WHERE false")
         raise AssertionError("Unexpected write")
@@ -25,8 +26,8 @@ with source.connect() as conn:
         assert exc.sqlstate in ("25006", "42501")
         print("Write denied", exc.sqlstate)
         conn.rollback()
-assert len(source.read(TABLE, 5, approved=True)) == 5
-data = source.read(TABLE, 9000, approved=True, training=True)
+assert len(source.sample(TABLE, approved=True)) == 5
+data, _ = source.snapshot(TABLE, approved=True)
 assert len(data) == data.subscriber_id.nunique() == 9000 and data.churn.nunique() == 2
 data.to_csv(".local/source.csv", index=False)
 print("Verified", len(data), "unique records through", data.as_of.max())

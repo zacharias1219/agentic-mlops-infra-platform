@@ -129,7 +129,7 @@ select {
   background: #eee;
   white-space: nowrap;
 }
-.status:is([data-state="done"], [data-state="pass"], [data-state="ready"], [data-state="stable"]) {
+.status:is([data-state="done"], [data-state="pass"], [data-state="ready"], [data-state="in use"], [data-state="stable"]) {
   background: #dff3e3;
   color: #0b5a1b;
 }
@@ -286,6 +286,24 @@ figcaption {
   height: 100%;
   text-align: left;
   cursor: pointer;
+}
+.sources {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+}
+.sources .panel {
+  margin: 0;
+}
+.sources header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sources h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.sources dd {
+  text-align: right;
 }
 .card:hover {
   border-color: #aaa;

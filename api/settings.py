@@ -45,14 +45,18 @@ def ai_configured():
     return any(os.getenv(provider.key) for provider in (Haiku, Groq))
 
 
-def environment(workspace, kind):
-    """Whether the workspace may use the .env account. Unknown workspaces may not."""
+def provider(workspace, kind):
     with db() as conn:
         row = conn.execute(
             "SELECT provider FROM connections WHERE workspace=%s AND kind=%s",
             (workspace, kind),
         ).fetchone()
-    return bool(row) and row[0] == "environment"
+    return row and row[0]
+
+
+def environment(workspace, kind):
+    """Whether the workspace may use the .env account. Unknown workspaces may not."""
+    return provider(workspace, kind) == "environment"
 
 
 def kit(workspace):
@@ -66,8 +70,31 @@ def home(workspace):
     return ROOT if workspace == MAIN else ROOT / "workspaces" / workspace
 
 
+def sources(workspace):
+    """The data sources a workspace may choose, by the name saved in its connections.
+
+    Only the first workspace may use the account in .env. Until there is one, the sample
+    database stands in for it, so adding the account later is enough to switch to it.
+    """
+    from api.db.store import MAIN
+
+    choices = {"built-in": builtin_source(), "file": file_source()}
+    if workspace == MAIN:
+        if not os.getenv("TIGER_READ_DSN"):
+            del choices["built-in"]
+        choices = {"environment": environment_source(), **choices}
+    return choices
+
+
+def chosen_source(workspace):
+    choices, saved = sources(workspace), provider(workspace, "source")
+    if saved in choices:
+        return saved
+    return "built-in" if "built-in" in choices else "environment"
+
+
 def source(workspace):
-    return environment_source() if environment(workspace, "source") else builtin_source()
+    return sources(workspace)[chosen_source(workspace)]
 
 
 def registry(workspace):
@@ -88,6 +115,12 @@ def builtin_source():
     from api.connectors.source import Bundled
 
     return Bundled()
+
+
+def file_source():
+    from api.connectors.source import Files
+
+    return Files(ROOT / "files")
 
 
 def builtin_registry():

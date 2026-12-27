@@ -125,6 +125,17 @@ def work(key):
                     return
                 name = step["name"]
                 prior = snapshot["operations"].get(name)
+                if name == "Ingest" and not prior and step["tool"] != stages.source.label:
+                    # The approval names one source. Never read a different one with it.
+                    log(
+                        dict(
+                            request=key,
+                            step=name,
+                            paused=f"The plan reads {step['tool']}, but this workspace now uses "
+                            f"{stages.source.label}. Switch back, or make a new request.",
+                        )
+                    )
+                    return
                 if prior and prior["status"] == "done":
                     continue
                 if not prior:
@@ -139,6 +150,7 @@ def work(key):
                                 "candidates",
                                 "run",
                                 "sha256",
+                                "lineage",
                                 "inputs",
                                 "p_values",
                                 "rounds",

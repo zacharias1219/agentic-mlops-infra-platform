@@ -24,6 +24,7 @@ import {
 } from "./screens";
 import { Button, TextField } from "./ui/controls";
 import type { Check } from "./ui/evals";
+import type { DataSource } from "./ui/integrations";
 import { activity } from "./activity";
 import type { Invite, Person, Role } from "./ui/people";
 import { client, type Me, type Membership } from "./main";
@@ -186,7 +187,8 @@ export function Workspace({
   const [report, measure] = useState<any>({}),
     [connection, connect] = useState<any>(),
     [notice, say] = useState("");
-  const [providers, provide] = useState<any>();
+  const [providers, provide] = useState<any>(),
+    [sources, setSources] = useState<DataSource[]>([]);
   const [panel, setPanel] = useState<ReactNode>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = item?.id,
@@ -252,6 +254,7 @@ export function Workspace({
   useEffect(() => {
     act(async () => {
       provide(await api("providers"));
+      setSources(await api("sources"));
       const keys: string[] = await api("requests");
       // Keep a request that was sent while this list was loading.
       list((known) => [...new Set([...known, ...keys])]);
@@ -319,6 +322,12 @@ export function Workspace({
       const { token } = await api("resets", { name });
       setResetLink(location.origin + "/#reset=" + token);
     });
+  const chooseSource = (id: string) =>
+    act(async () => {
+      setSources(await api("sources", { id }));
+      connect(undefined); // The last check was of the other source.
+      provide(await api("providers"));
+    }, "Switching the data source…");
   const account = () =>
     open(
       <Account
@@ -502,6 +511,7 @@ export function Workspace({
     const s = plan.steps.find((x: any) => x.name === name);
     if (!s) return;
     const logs = item.events.filter((e: any) => e.step === name);
+    const lineage = result(name)?.lineage;
     open(
       <>
         <h2>
@@ -520,6 +530,11 @@ export function Workspace({
             logs.reduce((a: number, e: any) => a + (e.cost || 0), 0) / 1e6
           ).toFixed(5)}
         </p>
+        {lineage && (
+          <p>
+            {lineage.rows.toLocaleString()} rows read from {lineage.label} · {new Date(lineage.read_at).toLocaleString()}
+          </p>
+        )}
         {logs.map((e: any, i: number) => (
           <details key={i}>
             <summary>
@@ -589,13 +604,8 @@ export function Workspace({
     if (page === 1) {
       const sections = [
         {
-          label: "Data",
+          label: "Data versions",
           items: [
-            {
-              name: providers?.source ?? "Data source",
-              description: "Read synthetic subscription records.",
-              connected: connection?.read === "verified" || !!result("Ingest"),
-            },
             {
               name: "DVC",
               description: "Freeze the exact data behind each model.",
@@ -632,7 +642,13 @@ export function Workspace({
           ],
         },
       ];
-      return <Connect sections={sections} />;
+      return (
+        <Connect
+          sources={sources}
+          onChoose={manages ? chooseSource : undefined}
+          sections={sections}
+        />
+      );
     }
     if (page === 7)
       return (

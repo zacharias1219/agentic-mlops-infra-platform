@@ -56,6 +56,13 @@ def bundled():
         )
 
 
+def sample_file():
+    """Offer the sample table as a CSV file too, for the file source."""
+    files = settings.file_source()
+    if not files.path(TABLE).exists():
+        files.write(TABLE, settings.builtin_source().snapshot(TABLE, approved=True)[0])
+
+
 def first_model(kit, source, provider):
     root = kit.root
     root.mkdir(parents=True, exist_ok=True)
@@ -76,7 +83,7 @@ def first_model(kit, source, provider):
     # An interrupted first start can leave a half-finished model behind.
     shutil.rmtree(root / "bundle", ignore_errors=True)
     csv = root / "source.csv"
-    source.read(TABLE, 9000, approved=True, training=True).to_csv(csv, index=False)
+    source.snapshot(TABLE, approved=True)[0].to_csv(csv, index=False)
     archive = Dvc(root / "snapshot", root / "archive")
     archive.freeze(csv)
     compare(archive)
@@ -102,6 +109,7 @@ if __name__ == "__main__":
     ROOT.mkdir(exist_ok=True)
     owner()
     bundled()
+    sample_file()
     first_model(
         settings.environment_kit(),
         settings.environment_source(),

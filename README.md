@@ -33,6 +33,18 @@ The accounts in `.env` belong to the first workspace, so invite people there onl
 
 **Upgrading.** The first start after an update from a version without workspaces moves everything you have into the first workspace. Going back to the older version is not supported, so copy the data first if you may need to: `docker compose down`, then copy the `mlops-local_pg` and `mlops-local_runtime` volumes.
 
+## Choose where the data comes from
+
+Open **Integrations** to see each data source and what it can do. A workspace owner can switch with one click:
+
+- **Sample database** is the default.
+- **CSV file** holds the same sample table as a file, at `.local/files/rehearsal.subscriptions.csv` inside the app.
+- **Tiger Data** appears in the first workspace once `TIGER_READ_DSN` is set.
+
+Every run records where its data came from. An approval covers the source named in its plan, so if you switch before a run starts, the run waits until you switch back. For now each source has to hold the sample table exactly, because the registered model was trained on it.
+
+To add a source in code, follow the note at the top of `api/connectors/source.py`. `checks/sources.py` runs the same tests against every source.
+
 ## Use your own accounts
 
 Each account is optional and is used by the first workspace. Add it to `.env` and run `docker compose up` again.
@@ -59,12 +71,13 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 
 - `api/setup.py` prepares the platform: sample data, first model and its registration.
 - `api/auth.py` signs people in. `api/workspaces.py` decides who may do what in which workspace.
+- `api/connectors/source.py` defines what every data source must do.
 - `api/settings.py` picks the data source, model registry and AI model for each workspace.
 - `api/jobs/stages.py` holds the 12 steps, `api/agents/` the agents and their instructions.
 - `web/ui/` holds the screens.
 
 The sample data is synthetic. From period 7 on, the app counts background refreshes as sessions, so the first model stops finding cancellations. That is what the drift check and retraining pick up.
 
-Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. It needs the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
+Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. Both need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
 
 Original project notes: [hosted rehearsal](ops/README.md) · [pilot options](ops/PILOT.md) · [verification record](ops/VERIFICATION.md)
