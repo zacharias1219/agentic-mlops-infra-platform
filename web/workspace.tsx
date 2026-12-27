@@ -25,7 +25,7 @@ import {
 import { Button, TextField } from "./ui/controls";
 import type { Check } from "./ui/evals";
 import { activity } from "./activity";
-import type { Person, Role } from "./ui/people";
+import type { Invite, Person, Role } from "./ui/people";
 import { client, type Me, type Membership } from "./main";
 
 const pages = [
@@ -105,6 +105,58 @@ function NewWorkspace({
   );
 }
 
+function Account({
+  user,
+  onSave,
+}: {
+  user: string;
+  onSave: (current: string, password: string) => void;
+}) {
+  const [current, setCurrent] = useState(""),
+    [password, setPassword] = useState("");
+  if (user === "owner")
+    return (
+      <>
+        <h2>Your account</h2>
+        <p>
+          To change your password, set OWNER_PASSWORD in the .env file and start the
+          platform again. That also signs you out everywhere.
+        </p>
+      </>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(current, password);
+      }}
+    >
+      <h2>Change your password</h2>
+      <TextField
+        aria-label="Current password"
+        autoComplete="current-password"
+        placeholder="Current password"
+        type="password"
+        required
+        value={current}
+        onChange={(e) => setCurrent(e.target.value)}
+      />
+      <TextField
+        aria-label="New password"
+        autoComplete="new-password"
+        placeholder="New password, 12 characters or more"
+        type="password"
+        minLength={12}
+        required
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      <p>This signs you out on your other devices.</p>
+      <Button type="submit">Change password</Button>
+    </form>
+  );
+}
+
 export function Workspace({
   me,
   workspace,
@@ -119,7 +171,15 @@ export function Workspace({
   const [api] = useState(() => client(workspace.id));
   const storageKey = "request:" + workspace.id;
   const [people, setPeople] = useState<Person[]>([]),
-    [link, setLink] = useState<string>();
+    [invites, setInvites] = useState<Invite[]>([]),
+    [link, setLink] = useState<string>(),
+    [resetLink, setResetLink] = useState<string>();
+  const manages = workspace.role === "owner";
+  const readOnly = workspace.role === "viewer";
+  async function loadPeople() {
+    setPeople(await api("members"));
+    if (manages) setInvites(await api("invites"));
+  }
   const [page, go] = useState(0),
     [item, set] = useState<any>(),
     [ids, list] = useState<string[]>([]);
@@ -215,23 +275,48 @@ export function Workspace({
   }, [id, page, done]);
   useEffect(() => {
     if (page !== 7) return;
-    act(async () => setPeople(await api("members")));
+    act(loadPeople);
     // Someone may join through an invite while this page is open.
-    const timer = setInterval(() => api("members").then(setPeople, () => {}), 5000);
+    const timer = setInterval(() => loadPeople().catch(() => {}), 5000);
     return () => clearInterval(timer);
   }, [page]);
   function changeRole(name: string, role: Role | null) {
     act(async () => {
       await api("members", { name, role });
       if (name === me.user) await onReload();
-      if (name !== me.user || role) setPeople(await api("members"));
+      if (name !== me.user || role) await loadPeople();
     });
   }
   const invite = (role: Role) =>
     act(async () => {
       const { token } = await api("invites", { role });
       setLink(location.origin + "/#invite=" + token);
+      await loadPeople();
     });
+  const cancelInvite = (id: string) =>
+    act(async () => {
+      await api("invites/cancel", { id });
+      setLink(undefined);
+      await loadPeople();
+    });
+  const offerReset = (name: string) =>
+    act(async () => {
+      setResetLink(undefined);
+      const { token } = await api("resets", { name });
+      setResetLink(location.origin + "/#reset=" + token);
+    });
+  const account = () =>
+    open(
+      <Account
+        user={me.user}
+        onSave={(current, password) =>
+          act(async () => {
+            await api("password", { current, password });
+            close();
+          })
+        }
+      />,
+    );
   const create = () =>
     open(
       <NewWorkspace
@@ -310,12 +395,13 @@ export function Workspace({
           </p>
         )}
         <footer>
-          {!finished && !active && (
+          {readOnly && <p>Only members and owners can approve or stop runs.</p>}
+          {!readOnly && !finished && !active && (
             <Button onClick={() => permission()}>
               {item.approval ? "Resume checks" : "Approve and run"}
             </Button>
           )}
-          {active && (
+          {!readOnly && active && (
             <Button onClick={() => permission(true)}>Revoke permission</Button>
           )}
           {finished && (
@@ -447,6 +533,7 @@ export function Workspace({
     workspaces: me.workspaces,
     onWorkspace: onOpen,
     onCreate: create,
+    onAccount: account,
     workspaceMeta:
       workspace.role === "viewer"
         ? "You can look, not change"
@@ -536,8 +623,13 @@ export function Workspace({
         <People
           people={people}
           me={me.user}
-          manages={workspace.role === "owner"}
+          manages={manages}
           link={link}
+          invites={invites}
+          resets={me.runs_platform}
+          resetLink={resetLink}
+          onCancel={cancelInvite}
+          onReset={offerReset}
           onRole={changeRole}
           onInvite={invite}
         />
@@ -804,13 +896,14 @@ export function Workspace({
   return (
     <Shell.Provider value={shell}>
       {render()}
-      {notice && (
+      {notice && !panel && (
         <button className="notice" onClick={() => say("")}>
           {notice}
         </button>
       )}
       <dialog ref={dialog} onClose={close}>
         {panel}
+        {notice && <p role="status">{notice}</p>}
         <footer>
           <Button variant="secondary" onClick={close}>
             Close

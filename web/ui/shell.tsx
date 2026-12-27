@@ -11,6 +11,7 @@ export type ShellState = {
   workspaces: { id: string; name: string }[];
   onWorkspace: (id: string) => void;
   onCreate: () => void;
+  onAccount: () => void;
   workspaceMeta: string;
   user: string;
   runStatus: string;
@@ -97,7 +98,9 @@ export function AppShell({
           </label>
         )}
         <footer>
-          <span>{shell.user}</span>
+          <Button variant="ghost" onClick={shell.onAccount}>
+            {shell.user}
+          </Button>
           <Button variant="ghost" onClick={shell.logout}>
             Log out
           </Button>

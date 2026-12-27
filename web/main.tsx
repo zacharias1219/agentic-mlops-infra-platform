@@ -9,6 +9,7 @@ export type Api = (path: string, body?: unknown) => Promise<any>;
 export type Membership = { id: string; name: string; role: Role };
 export type Me = {
   user: string;
+  runs_platform: boolean;
   can_share_ai: boolean;
   workspaces: Membership[];
 };
@@ -35,14 +36,16 @@ export function client(workspace?: string): Api {
   };
 }
 const api = client();
-// The part after # is never sent to a server, so the invite stays out of its logs.
-const invite = () => new URLSearchParams(location.hash.slice(1)).get("invite");
+// The part after # is never sent to a server, so these tokens stay out of its logs.
+const fromLink = (name: string) =>
+  new URLSearchParams(location.hash.slice(1)).get(name);
 const forget = () => history.replaceState(null, "", location.pathname);
 
 function App() {
   const [me, setMe] = useState<Me | null>(),
     [current, choose] = useState<string>(),
-    [token, setToken] = useState(invite),
+    [token, setToken] = useState(() => fromLink("invite")),
+    [resetting, setResetting] = useState(() => fromLink("reset")),
     [joining, setJoining] = useState(true),
     [name, setName] = useState(""),
     [password, setPassword] = useState(""),
@@ -55,7 +58,10 @@ function App() {
   }
   useEffect(() => {
     load().catch(() => setMe(null));
-    const onHash = () => setToken(invite());
+    const onHash = () => {
+      setToken(fromLink("invite"));
+      setResetting(fromLink("reset"));
+    };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
@@ -81,6 +87,7 @@ function App() {
         : error;
     }
     setPassword("");
+    setName("");
   }
   async function accept(path: string, body: object) {
     const { workspace } = await api(path, body);
@@ -90,6 +97,46 @@ function App() {
     return workspace as string;
   }
   if (me === undefined) return null;
+  if (resetting)
+    return (
+      <form
+        onSubmit={(e) =>
+          submit(e, async () => {
+            const { user } = await api("reset", { token: resetting, password });
+            await api("login", { name: user, password });
+            setPassword("");
+            forget();
+            setResetting(null);
+            await load();
+          })
+        }
+      >
+        <small>PASSWORD RESET</small>
+        <h1>Choose a new password</h1>
+        <TextField
+          aria-label="New password"
+          autoComplete="new-password"
+          required
+          minLength={12}
+          type="password"
+          placeholder="Password, 12 characters or more"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <Button type="submit">Save and sign in</Button>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            forget();
+            setResetting(null);
+            say("");
+          }}
+        >
+          Cancel
+        </Button>
+        <p role="status">{status}</p>
+      </form>
+    );
   if (me && token)
     return (
       <form onSubmit={(e) => submit(e, async () => load(await accept("join", { token })))}>
@@ -195,7 +242,10 @@ function App() {
           {creating ? "I already have an account" : "Create a new account"}
         </Button>
       ) : (
-        <small>Set up this platform yourself? Your username is owner.</small>
+        <small>
+          If you set up this platform, your username is owner. Forgot your password?
+          Ask the person who runs the platform for a reset link.
+        </small>
       )}
       <p role="status">{status}</p>
     </form>

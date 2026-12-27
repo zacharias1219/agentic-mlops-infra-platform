@@ -1,7 +1,6 @@
 """Who may use which workspace. Every private route goes through one of these checks."""
 
 from dataclasses import dataclass
-import hashlib
 import re
 import secrets
 import uuid
@@ -9,7 +8,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api import settings
-from api.auth import OWNER, enroll, user
+from api.auth import OWNER, digest, enroll, user
 from api.db.connection import db
 from api.db.store import MAIN
 
@@ -66,6 +65,7 @@ def me(account=Depends(user)):
         ).fetchall()
     return dict(
         user=account,
+        runs_platform=account == OWNER,
         # Only the person who runs the platform can lend out the AI key in .env.
         can_share_ai=account == OWNER and settings.ai_configured(),
         workspaces=[dict(id=i, name=n, role=r) for i, n, r in rows],
@@ -152,8 +152,31 @@ def change_member(body: dict, access: Access = Depends(member)):
     return {"name": name, "role": role}
 
 
-def digest(token):
-    return hashlib.sha256(token.encode()).hexdigest()
+@router.get("/api/invites")
+def invites(access: Access = Depends(owner)):
+    """Invites that still work. The id is a digest, which cannot be used to join."""
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT i.token_hash, i.role, i.author, i.expires FROM invites i
+               JOIN members m ON m.workspace=i.workspace AND m.account=i.author AND m.role='owner'
+               WHERE i.workspace=%s AND i.expires>now() ORDER BY i.expires""",
+            (access.workspace,),
+        ).fetchall()
+    return [
+        dict(id=key, role=role, author=author, expires=expires.isoformat())
+        for key, role, author, expires in rows
+    ]
+
+
+@router.post("/api/invites/cancel")
+def cancel_invite(body: dict, access: Access = Depends(owner)):
+    with db() as conn:
+        if not conn.execute(
+            "DELETE FROM invites WHERE token_hash=%s AND workspace=%s RETURNING 1",
+            (str(body.get("id")), access.workspace),
+        ).fetchone():
+            raise HTTPException(404, "This invite was already used or has expired.")
+    return {"cancelled": True}
 
 
 @router.post("/api/invites")
@@ -205,13 +228,11 @@ def join(body: dict, account=Depends(user)):
 @router.post("/api/register")
 def register(body: dict):
     """Create an account. Only a valid invite allows it, so there is no open sign-up."""
-    name, password = body.get("name"), body.get("password")
+    name = body.get("name")
     if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,31}", name):
         raise HTTPException(
             422, "Use 2 to 32 lowercase letters, digits, dots, dashes or underscores."
         )
-    if not isinstance(password, str) or not 12 <= len(password) <= 256:
-        raise HTTPException(422, "Use a password of 12 characters or more.")
     with db() as conn:
         # Check the invite before saying whether a name is taken.
         if not conn.execute(
@@ -219,6 +240,6 @@ def register(body: dict):
             (digest(str(body.get("token"))),),
         ).fetchone():
             raise HTTPException(404, "This invite was already used or has expired.")
-        if not enroll(conn, name, password):
+        if not enroll(conn, name, body.get("password")):
             raise HTTPException(409, "That username is taken.")
         return redeem(conn, body.get("token"), name)

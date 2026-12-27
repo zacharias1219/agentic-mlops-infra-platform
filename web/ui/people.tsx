@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Button } from "./controls";
+import { Button, TextField } from "./controls";
 import { AppShell } from "./shell";
 
 export type Role = "owner" | "member" | "viewer";
 export type Person = { name: string; role: Role };
+export type Invite = { id: string; role: Role; author: string; expires: string };
 const roles: [Role, string][] = [
   ["owner", "Owner · also manages people"],
   ["member", "Member · can request and approve runs"],
@@ -35,22 +36,48 @@ function RoleSelect({
   );
 }
 
+function OneTimeLink({ label, value }: { label: string; value: string }) {
+  return (
+    <p>
+      <input
+        className="field"
+        aria-label={label}
+        readOnly
+        value={value}
+        onFocus={(e) => e.target.select()}
+      />
+      <small>Copy it now. It isn't shown again.</small>
+    </p>
+  );
+}
+
 export function People({
   people,
   me,
   manages,
   link,
+  invites,
+  resets,
+  resetLink,
   onRole,
   onInvite,
+  onCancel,
+  onReset,
 }: {
   people: Person[];
   me: string;
   manages: boolean;
   link?: string;
+  invites: Invite[];
+  resets: boolean;
+  resetLink?: string;
   onRole: (name: string, role: Role | null) => void;
   onInvite: (role: Role) => void;
+  onCancel: (id: string) => void;
+  onReset: (name: string) => void;
 }) {
-  const [role, setRole] = useState<Role>("member");
+  const [role, setRole] = useState<Role>("member"),
+    [name, setName] = useState("");
   return (
     <AppShell>
       <p>Only these people can see this workspace's requests, results and spending.</p>
@@ -106,18 +133,59 @@ export function People({
             <RoleSelect label="Role for the new person" value={role} onChange={setRole} />
             <Button type="submit">Create invite link</Button>
           </form>
-          {link && (
-            <p>
-              <input
-                className="field"
-                aria-label="Invite link"
-                readOnly
-                value={link}
-                onFocus={(e) => e.target.select()}
-              />
-              <small>Copy it now. It isn't shown again.</small>
-            </p>
+          {link && <OneTimeLink label="Invite link" value={link} />}
+          {invites.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>Open invites</th>
+                  <th>Works until</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {invites.map((i) => (
+                  <tr key={i.id}>
+                    <td>
+                      {roles.find(([r]) => r === i.role)![1].split(" · ")[0]}, from{" "}
+                      {i.author}
+                    </td>
+                    <td>{new Date(i.expires).toLocaleString()}</td>
+                    <td>
+                      <Button variant="ghost" onClick={() => onCancel(i.id)}>
+                        Cancel invite
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
+        </section>
+      )}
+      {resets && (
+        <section className="panel">
+          <h2>Someone forgot their password?</h2>
+          <p>
+            Only you can do this, for anyone on the platform. Send them the link. It
+            works once, for 24 hours. Their old password works until they use it.
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onReset(name.trim().toLowerCase());
+            }}
+          >
+            <TextField
+              aria-label="Username to reset"
+              placeholder="Their username"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <Button type="submit">Create reset link</Button>
+          </form>
+          {resetLink && <OneTimeLink label="Reset link" value={resetLink} />}
         </section>
       )}
     </AppShell>

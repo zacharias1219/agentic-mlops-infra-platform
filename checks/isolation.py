@@ -91,6 +91,7 @@ with database("password of the owner") as conn:
             ("connect", {}),
             ("predict", [{}]),
             ("invites", {"role": "owner"}),
+            ("invites/cancel", {"id": "x"}),
             ("members", {"name": "bea", "role": "owner"}),
             ("members", {"name": "owner", "role": None}),
         ]:
@@ -106,7 +107,7 @@ with database("password of the owner") as conn:
         consent = {"consent": True, "digest": theirs["digest"]}
 
         # The platform owner is a stranger there. So is a visitor, everywhere.
-        reads = ["requests", "requests/" + key, f"requests/{key}/report", "members", "providers"]
+        reads = ["requests", "requests/" + key, f"requests/{key}/report", "members", "providers", "invites"]
         writes = [
             ("requests", GOAL),
             ("requests/" + key, consent),
@@ -114,6 +115,7 @@ with database("password of the owner") as conn:
             ("connect", {"consent": True, "table": "rehearsal.subscriptions"}),
             ("predict", [{}]),
             ("invites", {"role": "owner"}),
+            ("invites/cancel", {"id": "x"}),
             ("members", {"name": "owner", "role": "owner"}),
         ]
         into(visitor, own)
@@ -169,6 +171,18 @@ with database("password of the owner") as conn:
         # Bea can take it over.
         assert bea.post("/api/requests/" + second["id"], json=digest).is_success
         assert bea.get("/api/requests/" + second["id"]).json()["events"][-1]["step"] == "finished"
+
+        # Open invites are listed for owners, can be cancelled, and stay in their workspace.
+        token = bea.post("/api/invites", json={"role": "member"}).json()["token"]
+        (listed,) = bea.get("/api/invites").json()
+        assert token not in str(listed) and listed["role"] == "member"
+        assert owner.post("/api/join", json={"token": listed["id"]}).status_code == 404
+        into(owner, MAIN)
+        assert owner.get("/api/invites").json() == []
+        cancel = {"id": listed["id"]}
+        assert owner.post("/api/invites/cancel", json=cancel).status_code == 404
+        assert bea.post("/api/invites/cancel", json=cancel).is_success
+        assert owner.post("/api/join", json={"token": token}).status_code == 404
 
         # An invite dies with its author's ownership. The last owner cannot leave.
         assert bea.post("/api/members", json={"name": "bea", "role": None}).status_code == 409

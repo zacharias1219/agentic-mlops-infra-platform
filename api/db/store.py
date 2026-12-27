@@ -16,6 +16,8 @@ def init():
         CREATE TABLE IF NOT EXISTS sessions(
           token_hash text PRIMARY KEY, account text NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
         CREATE TABLE IF NOT EXISTS attempts(name text NOT NULL, at timestamptz NOT NULL DEFAULT now());
+        CREATE TABLE IF NOT EXISTS resets(
+          token_hash text PRIMARY KEY, account text NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
         CREATE TABLE IF NOT EXISTS workspaces(
           id text PRIMARY KEY, name text NOT NULL, created timestamptz NOT NULL DEFAULT now(),
           budget bigint NOT NULL DEFAULT 5000000);

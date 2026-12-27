@@ -7,7 +7,7 @@ import secrets
 from threading import Semaphore
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from api.db.connection import db, container
 
@@ -50,12 +50,31 @@ def initialize():
             conn.execute("DELETE FROM sessions WHERE account=%s", (OWNER,))
 
 
-def enroll(conn, name, password):
+def seal(password):
+    """Check a new password and return the record to store for it."""
+    if not isinstance(password, str) or not 12 <= len(password) <= 256:
+        raise HTTPException(422, "Use a password of 12 characters or more.")
     salt = secrets.token_bytes(16)
+    return salt + derive(password, salt)
+
+
+def matches(password, record):
+    return secrets.compare_digest(derive(password, record[:16]), record[16:])
+
+
+def enroll(conn, name, password):
     return conn.execute(
         "INSERT INTO accounts VALUES(%s,%s) ON CONFLICT DO NOTHING RETURNING 1",
-        (name, salt + derive(password, salt)),
+        (name, seal(password)),
     ).fetchone()
+
+
+def replace(conn, name, record):
+    """Set a new password. Every session and reset link of the account ends."""
+    conn.execute("UPDATE accounts SET verifier=%s WHERE name=%s", (record, name))
+    conn.execute("DELETE FROM sessions WHERE account=%s", (name,))
+    conn.execute("DELETE FROM resets WHERE account=%s", (name,))
+    conn.execute("DELETE FROM attempts WHERE name=%s", (name,))
 
 
 def user(request: Request):
@@ -89,6 +108,17 @@ def spend_attempt(name):
         conn.execute("INSERT INTO attempts(name) VALUES(%s)", (name,))
 
 
+def begin(conn, name, response):
+    token = secrets.token_urlsafe()
+    conn.execute(
+        "INSERT INTO sessions VALUES (%s,%s,now()+interval '8 hours')",
+        (digest(token), name),
+    )
+    response.set_cookie(
+        cookie, token, httponly=True, secure=secure, samesite="strict", max_age=28800
+    )
+
+
 @router.post("/api/login")
 def login(body: dict, response: Response):
     name, password = body.get("name"), body.get("password")
@@ -102,23 +132,86 @@ def login(body: dict, response: Response):
     spend_attempt(name)
     with db() as conn:
         row = conn.execute(
-            "SELECT verifier FROM accounts WHERE name=%s", (name,)
+            # Hold off a password change until this session exists, so that it ends it too.
+            "SELECT verifier FROM accounts WHERE name=%s FOR SHARE",
+            (name,),
         ).fetchone()
         # An unknown name takes as long as a wrong password.
         record = row[0] if row else bytes(80)
-        if not secrets.compare_digest(derive(password, record[:16]), record[16:]):
+        if not matches(password, record):
             raise HTTPException(401)
         conn.execute("DELETE FROM attempts WHERE name=%s", (name,))
         conn.execute("DELETE FROM sessions WHERE expires<=now()")
-        token = secrets.token_urlsafe()
+        begin(conn, name, response)
+    return {"user": name}
+
+
+@router.post("/api/password")
+def change_password(body: dict, response: Response, account=Depends(user)):
+    current = body.get("current")
+    if account == OWNER:
+        raise HTTPException(409, "Change OWNER_PASSWORD in .env and restart.")
+    if not isinstance(current, str) or not 1 <= len(current) <= 256:
+        raise HTTPException(403, "The current password is not right.")
+    record = seal(body.get("password"))
+    spend_attempt(account)
+    with db() as conn:
+        saved = conn.execute(
+            "SELECT verifier FROM accounts WHERE name=%s FOR UPDATE", (account,)
+        ).fetchone()[0]
+        if not matches(current, saved):
+            raise HTTPException(403, "The current password is not right.")
+        replace(conn, account, record)
+        begin(conn, account, response)
+    return {"user": account}
+
+
+@router.post("/api/resets")
+def offer_reset(body: dict, account=Depends(user)):
+    """Create a one-time link for someone who forgot their password.
+
+    Only the platform owner can. An account can be in many workspaces, so the owner of
+    one of them must not be able to take it over.
+    """
+    if account != OWNER:
+        raise HTTPException(403, "Only the platform owner can do this.")
+    name = body.get("name")
+    if name == OWNER:
+        raise HTTPException(409, "Change OWNER_PASSWORD in .env and restart.")
+    token = secrets.token_urlsafe()
+    with db() as conn:
+        if (
+            not isinstance(name, str)
+            or not conn.execute(
+                "SELECT 1 FROM accounts WHERE name=%s", (name,)
+            ).fetchone()
+        ):
+            raise HTTPException(404, "There is no account with that username.")
+        conn.execute("DELETE FROM resets WHERE account=%s OR expires<=now()", (name,))
         conn.execute(
-            "INSERT INTO sessions VALUES (%s,%s,now()+interval '8 hours')",
+            "INSERT INTO resets VALUES(%s,%s,now()+interval '1 day')",
             (digest(token), name),
         )
-    response.set_cookie(
-        cookie, token, httponly=True, secure=secure, samesite="strict", max_age=28800
-    )
-    return {"user": name}
+    return {"token": token, "name": name}
+
+
+@router.post("/api/reset")
+def reset(body: dict):
+    token = body.get("token")
+    with db() as conn:
+        row = (
+            conn.execute(
+                "DELETE FROM resets WHERE token_hash=%s AND expires>now() RETURNING account",
+                (digest(token),),
+            ).fetchone()
+            if isinstance(token, str)
+            else None
+        )
+        if not row:
+            raise HTTPException(404, "This link was already used or has expired.")
+        # A password that is refused rolls back, so the link can be tried again.
+        replace(conn, row[0], seal(body.get("password")))
+    return {"user": row[0]}
 
 
 @router.post("/api/logout")

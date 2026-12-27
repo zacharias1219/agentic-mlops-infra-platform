@@ -17,7 +17,9 @@ Stop with Ctrl+C. Your requests are kept for the next start. The owner signs in 
 
 Everything you make belongs to a **workspace**, and only its people can see it: requests, results, agent activity, approvals and spending. Switch or create workspaces at the top of the sidebar.
 
-Open **People** and choose **Create invite link** to add someone. The link works once, for 7 days, and they choose their own username and password. There is no open sign-up. While the platform runs only on your computer, the link works only on your computer.
+Open **People** and choose **Create invite link** to add someone. The link works once, for 7 days, and they choose their own username and password. There is no open sign-up. While the platform runs only on your computer, the link works only on your computer. You can cancel an invite that nobody has used.
+
+Invited people change their password by choosing their name at the bottom of the sidebar. If someone forgets it, sign in as `owner`, open **People** and create a reset link for them. It works once, for 24 hours, and signs them out everywhere. Only the platform owner can do this. To change the owner's own password, edit `OWNER_PASSWORD` in `.env` and start again.
 
 | Role | Can do |
 |---|---|
