@@ -133,10 +133,10 @@ def work(key):
                             )
                         }
                     evidence["input_contract"] = (
-                        "At snapshot only: tenure, plan, sessions_14d, support_30d, late_payment. Exclude future cancellation date, churn label, ID, period and date. Mature binary outcome. Time split before fit."
+                        "The source holds a mature binary churn label for every row, used only as the training target and for scoring. Model inputs, known at snapshot: tenure, plan, sessions_14d, support_30d, late_payment. Never inputs: churn label, future cancellation date, ID, period and date. Time split before fit."
                     )
                     evidence["permission"] = (
-                        "Approved synthetic read, existing registry download, fixed local compute, one retraining comparison. No publishing, switching or paid jobs."
+                        "Approved synthetic read, existing registry download, read-only checks of the existing private model service and its metrics, fixed local compute, one retraining comparison. No publishing, switching or paid jobs."
                     )
                     state = graph.invoke(
                         dict(
