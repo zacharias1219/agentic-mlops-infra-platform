@@ -5,6 +5,8 @@ from typing import Protocol
 
 import psycopg
 
+from api.db.connection import db
+
 TABLE = "rehearsal.subscriptions"
 FIELDS = "subscriber_id,period,as_of,tenure,plan,sessions_14d,support_30d,late_payment,cancelled_at,churn"
 
@@ -22,6 +24,8 @@ def tiger(*args):
 
 
 class Tiger:
+    label = "Tiger Data"
+
     def connection_string(self):
         service = next((s for s in json.loads(tiger("service", "list", "-o", "json"))
                         if s["name"] == "mlops-churn-rehearsal"), None)
@@ -45,3 +49,15 @@ class Tiger:
                 raise PermissionError("Read-only session required")
             result = conn.execute(f"SELECT {FIELDS} FROM rehearsal.subscriptions ORDER BY subscriber_id LIMIT %s", (limit,))
             return pd.DataFrame(result.fetchall(), columns=FIELDS.split(","))
+
+
+class Bundled(Tiger):
+    """The same table in the workspace's own database, read by a SELECT-only role."""
+
+    label = "Sample database"
+    reader = "sample_reader"
+
+    def connect(self):
+        conn = db(self.reader)
+        conn.read_only = True
+        return conn

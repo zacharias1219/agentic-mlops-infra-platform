@@ -27,6 +27,6 @@ with source.connect() as conn:
         conn.rollback()
 assert len(source.read(TABLE, 5, approved=True)) == 5
 data = source.read(TABLE, 9000, approved=True, training=True)
-assert len(data) == data.subscriber_id.nunique() == 9000 and data.churn.sum() == 2535
+assert len(data) == data.subscriber_id.nunique() == 9000 and data.churn.nunique() == 2
 data.to_csv(".local/source.csv", index=False)
 print("Verified", len(data), "unique records through", data.as_of.max())

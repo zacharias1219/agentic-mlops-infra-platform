@@ -1,6 +1,7 @@
 *
 !api/
 !web/
-web/*
-!web/dist/
+web/node_modules/
+web/dist/
+!ops/prometheus.yml
 **/__pycache__/

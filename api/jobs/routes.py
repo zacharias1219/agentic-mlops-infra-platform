@@ -2,13 +2,11 @@ import re
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from api.agents.graph import arrange, plan, supervisor, SKILLS
-from api.connectors.model import Haiku
-from api.connectors.source import Tiger
 from api.db.store import approve, create, db, init, log, read
 from api.jobs.execute import execute
 from api.jobs.stages import CATALOG, DEPENDENCIES, Steps, Operation
-from api.registry.models import Wandb
 from api.serving.local import MLflow
+from api.settings import model, registry, source
 
 router = APIRouter()
 
@@ -43,9 +41,10 @@ def new(body: dict):
         raise HTTPException(
             422, "The synthetic source supports subscription cancellation only."
         )
+    services = {"source": source().label, "registry": registry().label}
     capabilities = {
         name: dict(
-            tool=tool,
+            tool=services.get(tool, tool),
             result=result,
             trigger="After " + CATALOG[i - 1][0] if i else "On approval",
             role="discovery"
@@ -72,13 +71,30 @@ def new(body: dict):
     from psycopg.types.json import Jsonb
 
     key = create(dict(goal=proposal["goal"], question="Preparing the plan"))
-    ordered = arrange(Haiku(), key, proposal["steps"], DEPENDENCIES, log)
-    if not ordered:
-        log(dict(request=key, step="plan", paused="Plan unavailable"))
-        raise HTTPException(503, "Could not verify a plan. No tools ran.")
-    proposal["steps"] = ordered
+    errors = []
+
+    def record(event):
+        errors.append(event.get("error"))
+        log(event)
+
+    agent = model()
+    ordered = arrange(agent, key, proposal["steps"], DEPENDENCIES, record)
+    if ordered:
+        proposal["steps"] = ordered
+    else:
+        proposal = dict(
+            goal=proposal["goal"], question="No plan was made. What should we predict?"
+        )
     with db() as c:
         c.execute("UPDATE requests SET plan=%s WHERE id=%s", (Jsonb(proposal), key))
+    if not ordered:
+        log(dict(request=key, step="plan", paused="Plan unavailable"))
+        reason = "Could not verify a plan."
+        if "AuthenticationError" in errors:
+            reason = f"{agent.label} rejected the API key. Check {agent.key} in .env."
+        elif "RateLimitError" in errors:
+            reason = f"Your {agent.label} request limit is used up. Try again later."
+        raise HTTPException(503, reason + " No tools ran.")
     return read(key)
 
 
@@ -89,8 +105,8 @@ def work(key):
         ).fetchone()[0]:
             return
         try:
-            stages = Steps(key, Tiger(), Wandb(), MLflow())
-            graph = supervisor(Haiku(require_approval=True), log, SKILLS.parent / "v4")
+            stages = Steps(key, source(), registry(), MLflow())
+            graph = supervisor(model(require_approval=True), log, SKILLS.parent / "v4")
             for step in read(key)["plan"]["steps"]:
                 snapshot = read(key)
                 if snapshot["approval"] != snapshot["digest"]:
@@ -117,10 +133,10 @@ def work(key):
                             )
                         }
                     evidence["input_contract"] = (
-                        "At snapshot only: tenure, plan, sessions_14d, support_30d, late_payment. Exclude future cancellation date, churn label, ID, period and date. Mature binary outcome. Time split before fit."
+                        "The source holds a mature binary churn label for every row, used only as the training target and for scoring. Model inputs, known at snapshot: tenure, plan, sessions_14d, support_30d, late_payment. Never inputs: churn label, future cancellation date, ID, period and date. Time split before fit."
                     )
                     evidence["permission"] = (
-                        "Approved synthetic read, existing registry download, fixed local compute, one retraining comparison. No publishing, switching or paid jobs."
+                        "Approved synthetic read, existing registry download, read-only checks of the existing private model service and its metrics, fixed local compute, one retraining comparison. No publishing, switching or paid jobs."
                     )
                     state = graph.invoke(
                         dict(

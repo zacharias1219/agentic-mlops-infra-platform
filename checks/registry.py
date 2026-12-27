@@ -15,7 +15,7 @@ if not record.exists():
     if (base/"published.json").exists() or (base/"bundle").exists():
         raise RuntimeError("Reconcile prior publication before attempting again")
     meta = package(base/"snapshot", base/"bundle")
-    receipt = provider.publish(base/"bundle", meta, "organization")
+    receipt = provider.publish(base/"bundle", meta, provider.visibility)
     record.write_text(json.dumps(receipt))
 receipt = json.loads(record.read_text())
 provider.fetch(receipt, base/"download")

@@ -21,8 +21,7 @@ export function activity(item: any, nodes: any[], finished: boolean) {
   const zero = date(entries[0]);
   const offset = (e: EventRow) => Math.max(0, date(e) - zero);
   const elapsed = Math.max(1, offset(entries.at(-1)!));
-  const model = "Haiku 4.5",
-    maker = "anthropic";
+  const model = entries.findLast((e) => e.model)?.model ?? "Not called yet";
   const status = finished
     ? "done"
     : item.approval && !entries.at(-1)?.paused
@@ -44,7 +43,6 @@ export function activity(item: any, nodes: any[], finished: boolean) {
       role,
       task,
       model,
-      maker,
       parent,
       status: state,
       start: rows.length ? offset(rows[0]) : undefined,
@@ -53,7 +51,6 @@ export function activity(item: any, nodes: any[], finished: boolean) {
       cost: rows.length ? cost(rows) : undefined,
       tokensIn: usage.length ? total(usage, "input_tokens") : undefined,
       tokensOut: usage.length ? total(usage, "output_tokens") : undefined,
-      context: { blocks: [], limit: 0 },
       tasks: rows.map((e, i) => ({
         task: description(e),
         result: JSON.stringify(
@@ -168,7 +165,6 @@ export function activity(item: any, nodes: any[], finished: boolean) {
     events,
     elapsed,
     live: status === "running",
-    tools: [],
     runId: item.id.slice(0, 8),
   };
 }
