@@ -15,8 +15,9 @@ from api.db.connection import db
 from api.ml.compare import compare
 from api.registry.models import package
 from api.sample import load
-from api.serving.local import ACTIVE, ROOT, write
-from api.settings import registry, source
+from api.serving.local import write
+from api import settings
+from api.settings import ROOT
 from api.storage.snapshot import Dvc
 
 
@@ -55,9 +56,10 @@ def bundled():
         )
 
 
-def first_model():
-    receipt = ROOT / "registration.json"
-    provider = registry()
+def first_model(kit, source, provider):
+    root = kit.root
+    root.mkdir(parents=True, exist_ok=True)
+    receipt = root / "registration.json"
     if receipt.exists():
         saved = json.loads(receipt.read_text())
         if not saved["artifact"].startswith(provider.project + "/"):
@@ -66,28 +68,29 @@ def first_model():
                 "W&B settings, or reset the workspace (see README)."
             )
         return
-    if (ROOT / "published.json").exists():
+    if (root / "published.json").exists():
         raise SystemExit(
             "An earlier upload was not confirmed. Check it in W&B, then reset the "
             "workspace (see README)."
         )
     # An interrupted first start can leave a half-finished model behind.
-    shutil.rmtree(ROOT / "bundle", ignore_errors=True)
-    csv = ROOT / "source.csv"
-    source().read(TABLE, 9000, approved=True, training=True).to_csv(csv, index=False)
-    archive = Dvc(ROOT / "snapshot", ROOT / "archive")
+    shutil.rmtree(root / "bundle", ignore_errors=True)
+    csv = root / "source.csv"
+    source.read(TABLE, 9000, approved=True, training=True).to_csv(csv, index=False)
+    archive = Dvc(root / "snapshot", root / "archive")
     archive.freeze(csv)
     compare(archive)
-    metadata = package(archive.root, ROOT / "bundle")
-    saved = provider.publish(ROOT / "bundle", metadata, provider.visibility)
-    provider.fetch(saved, ROOT / "download")
+    metadata = package(archive.root, root / "bundle")
+    saved = provider.publish(root / "bundle", metadata, provider.visibility)
+    provider.fetch(saved, root / "download")
     write(
         dict(
             version=saved["artifact"],
-            slot=18501,
+            slot=kit.slot,
             destination="loopback",
             visibility="private",
-        )
+        ),
+        root,
     )
     # Written last. The model service starts once this file appears.
     pending = receipt.with_suffix(".tmp")
@@ -98,7 +101,15 @@ def first_model():
 if __name__ == "__main__":
     ROOT.mkdir(exist_ok=True)
     owner()
-    if not os.getenv("TIGER_READ_DSN"):
-        bundled()
-    first_model()
-    print("Workspace ready. Active model", json.loads(ACTIVE.read_text())["version"])
+    bundled()
+    first_model(
+        settings.environment_kit(),
+        settings.environment_source(),
+        settings.environment_registry(),
+    )
+    if settings.accounts_configured():
+        # Workspaces that may not use the accounts in .env need a model of their own.
+        first_model(
+            settings.starter(), settings.builtin_source(), settings.builtin_registry()
+        )
+    print("Platform ready")

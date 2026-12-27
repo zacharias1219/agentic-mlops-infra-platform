@@ -1,15 +1,15 @@
 import json
 import time
 import uuid
-from pathlib import Path
 from typing import Protocol
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from api.registry.models import verify
+from api.settings import ROOT, kit
+from api.workspaces import Access, editor
 
 router = APIRouter()
-ROOT = Path(".local")
 ACTIVE = ROOT/"active.json"
 
 
@@ -44,19 +44,20 @@ def switch(target, allowed, health):
         raise
 
 
-def write(target):
-    tmp = ROOT/uuid.uuid4().hex
+def write(target, root=ROOT):
+    tmp = root/uuid.uuid4().hex
     tmp.write_text(json.dumps(target))
-    tmp.replace(ACTIVE)
+    tmp.replace(root/"active.json")
 
 
 @router.post("/api/predict")
-def predict(rows: list[dict]):
-    if not ACTIVE.exists():
+def predict(rows: list[dict], access: Access = Depends(editor)):
+    active = kit(access.workspace).root/"active.json"
+    if not active.exists():
         raise HTTPException(503, "No verified local service")
     if not 1 <= len(rows) <= 1000:
         raise HTTPException(422)
-    live = json.loads(ACTIVE.read_text())
+    live = json.loads(active.read_text())
     try:
         result = MLflow().predict(live["slot"], rows)
     except httpx.HTTPStatusError:

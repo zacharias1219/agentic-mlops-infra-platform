@@ -2,11 +2,14 @@ from contextlib import asynccontextmanager
 import os
 from fastapi import Depends, FastAPI, Request
 from fastapi.staticfiles import StaticFiles
-from api.auth import initialize, origin, router as auth, user
+from api.auth import initialize, origin, router as auth
+from api.db.store import init
+from api.workspaces import member, router as workspaces
 
 
 @asynccontextmanager
 async def lifespan(app):
+    init()
     initialize()
     yield
 
@@ -14,6 +17,7 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 container = bool(os.getenv("CONTAINER"))
 app.include_router(auth)
+app.include_router(workspaces)
 
 
 @app.middleware("http")
@@ -35,11 +39,11 @@ async def protect(request: Request, call_next):
 
 from api.connectors.routes import router
 
-app.include_router(router, dependencies=[Depends(user)])
+app.include_router(router, dependencies=[Depends(member)])
 
 from api.serving.local import router as serving
 
-app.include_router(serving, dependencies=[Depends(user)])
+app.include_router(serving, dependencies=[Depends(member)])
 
 from api.monitoring.signals import measure
 
@@ -51,6 +55,6 @@ if os.getenv("METRICS_PORT"):
 
 from api.jobs.routes import router as jobs
 
-app.include_router(jobs, dependencies=[Depends(user)])
+app.include_router(jobs, dependencies=[Depends(member)])
 
 app.mount("/", StaticFiles(directory="/web" if container else "web/dist", html=True))

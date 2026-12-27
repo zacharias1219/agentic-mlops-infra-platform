@@ -7,6 +7,7 @@ import {
   AiBrain01Icon,
   CheckmarkBadge01Icon,
   Analytics01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import {
   Home,
@@ -16,14 +17,16 @@ import {
   Agents,
   Evals,
   Monitor,
+  People,
   AppShell,
   Shell,
   type ShellState,
 } from "./screens";
-import { Button } from "./ui/controls";
+import { Button, TextField } from "./ui/controls";
 import type { Check } from "./ui/evals";
 import { activity } from "./activity";
-import { api } from "./main";
+import type { Person, Role } from "./ui/people";
+import { client, type Me, type Membership } from "./main";
 
 const pages = [
   "New request",
@@ -33,6 +36,7 @@ const pages = [
   "Agent activity",
   "Experiments",
   "Monitoring",
+  "People",
 ];
 const nav = [
   PencilEdit02Icon,
@@ -42,8 +46,8 @@ const nav = [
   AiBrain01Icon,
   CheckmarkBadge01Icon,
   Analytics01Icon,
+  UserGroupIcon,
 ].map((icon, i) => ({ icon, label: pages[i] }));
-const project = "Customer churn";
 const goal = "Predict which subscribers will cancel in the next 30 days.";
 const percent = (v: number) => (v == null ? "—" : +(100 * v).toFixed(1) + "%");
 const titles: Record<string, string> = {
@@ -57,12 +61,70 @@ function Detail({ value }: { value: any }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
 
-export function Workspace() {
+function NewWorkspace({
+  canShare,
+  onCreate,
+}: {
+  canShare: boolean;
+  onCreate: (name: string, share: boolean) => void;
+}) {
+  const [name, setName] = useState(""),
+    [share, setShare] = useState(false);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onCreate(name, share);
+      }}
+    >
+      <h2>New workspace</h2>
+      <p>It starts empty, with the sample data. Only people you invite can see it.</p>
+      <TextField
+        aria-label="Workspace name"
+        placeholder="Name"
+        required
+        maxLength={60}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      {canShare && (
+        <p>
+          <label>
+            <input
+              type="checkbox"
+              checked={share}
+              onChange={(e) => setShare(e.target.checked)}
+            />{" "}
+            Let it use the AI key from .env, up to $1. Everyone who can approve runs
+            there can spend it.
+          </label>
+        </p>
+      )}
+      <Button type="submit">Create workspace</Button>
+    </form>
+  );
+}
+
+export function Workspace({
+  me,
+  workspace,
+  onOpen,
+  onReload,
+}: {
+  me: Me;
+  workspace: Membership;
+  onOpen: (id: string) => void;
+  onReload: (open?: string) => Promise<void>;
+}) {
+  const [api] = useState(() => client(workspace.id));
+  const storageKey = "request:" + workspace.id;
+  const [people, setPeople] = useState<Person[]>([]),
+    [link, setLink] = useState<string>();
   const [page, go] = useState(0),
     [item, set] = useState<any>(),
     [ids, list] = useState<string[]>([]);
   const [report, measure] = useState<any>({}),
-    [link, connect] = useState<any>(),
+    [connection, connect] = useState<any>(),
     [notice, say] = useState("");
   const [providers, provide] = useState<any>();
   const [panel, open] = useState<ReactNode>(null);
@@ -107,7 +169,7 @@ export function Workspace() {
   function choose(r: any) {
     set(r);
     measure({});
-    localStorage.setItem("request", r.id);
+    localStorage.setItem(storageKey, r.id);
     go(r.plan.question ? 2 : 3);
     close();
   }
@@ -119,7 +181,7 @@ export function Workspace() {
       provide(await api("providers"));
       const keys = await api("requests");
       list(keys);
-      const k = localStorage.getItem("request");
+      const k = localStorage.getItem(storageKey);
       if (k && keys.includes(k)) await select(k);
     });
   }, []);
@@ -151,6 +213,38 @@ export function Workspace() {
       ok = false;
     };
   }, [id, page, done]);
+  useEffect(() => {
+    if (page !== 7) return;
+    act(async () => setPeople(await api("members")));
+    // Someone may join through an invite while this page is open.
+    const timer = setInterval(() => api("members").then(setPeople, () => {}), 5000);
+    return () => clearInterval(timer);
+  }, [page]);
+  function changeRole(name: string, role: Role | null) {
+    act(async () => {
+      await api("members", { name, role });
+      if (name === me.user) await onReload();
+      if (name !== me.user || role) setPeople(await api("members"));
+    });
+  }
+  const invite = (role: Role) =>
+    act(async () => {
+      const { token } = await api("invites", { role });
+      setLink(location.origin + "/#invite=" + token);
+    });
+  const create = () =>
+    open(
+      <NewWorkspace
+        canShare={me.can_share_ai}
+        onCreate={(name, share_ai) =>
+          act(async () => {
+            const made = await api("workspaces", { name, share_ai });
+            localStorage.setItem("workspace", made.id);
+            await onReload(made.id);
+          })
+        }
+      />,
+    );
   const submit = (text: string) =>
     act(async () => {
       const r = await api("requests", { goal: text });
@@ -204,7 +298,7 @@ export function Workspace() {
           cancellation caught and cost 2 per contact.{" "}
           {providers?.model === "offline-rules"
             ? "Fixed rules decide each step. No AI model is called."
-            : `${providers?.model} calls count against the shared $5 limit.`}{" "}
+            : `${providers?.model} calls count toward this workspace's limit: $${providers?.spent.toFixed(2)} of $${providers?.budget} used.`}{" "}
           No publication or promotion.
         </p>
         {paused && (
@@ -245,7 +339,7 @@ export function Workspace() {
           {providers?.source}. Check {providers?.registry} separately. Nothing is
           created or uploaded.
         </p>
-        {link && <Detail value={link} />}
+        {connection && <Detail value={connection} />}
         <Button
           onClick={() =>
             act(async () => {
@@ -346,12 +440,18 @@ export function Workspace() {
     );
   }
   const shell: ShellState = {
-    nav: nav.slice(0, 2),
-    groups: [{ label: "Project · Synthetic", items: nav.slice(2) }],
+    nav: [nav[0], nav[1], nav[7]],
+    groups: [{ label: "Customer churn · Synthetic", items: nav.slice(2, 7) }],
     active: pages[page],
-    workspace: project,
-    workspaceMeta: "Private · Synthetic data",
-    user: "Owner",
+    workspace: workspace.id,
+    workspaces: me.workspaces,
+    onWorkspace: onOpen,
+    onCreate: create,
+    workspaceMeta:
+      workspace.role === "viewer"
+        ? "You can look, not change"
+        : "Private · You are " + (workspace.role === "owner" ? "an owner" : "a member"),
+    user: me.user,
     onNavigate: navigate,
     logout: () => act(async () => {
       await api("logout", {});
@@ -391,7 +491,7 @@ export function Workspace() {
             {
               name: providers?.source ?? "Data source",
               description: "Read synthetic subscription records.",
-              connected: link?.read === "verified" || !!result("Ingest"),
+              connected: connection?.read === "verified" || !!result("Ingest"),
             },
             {
               name: "DVC",
@@ -406,7 +506,7 @@ export function Workspace() {
             {
               name: providers?.registry ?? "Model registry",
               description: "Keep registered model versions.",
-              connected: link?.tracking?.login === true || !!result("Register"),
+              connected: connection?.tracking?.login === true || !!result("Register"),
             },
             {
               name: "MLflow",
@@ -422,8 +522,8 @@ export function Workspace() {
               name: providers?.model ?? "Agent model",
               description:
                 providers?.model === "offline-rules"
-                  ? "Fixed rules, no AI. Add an Anthropic or Groq key to use agents."
-                  : "Plans the steps and reviews each one.",
+                  ? "Fixed rules, no AI. This workspace has no AI key."
+                  : `Plans the steps and reviews each one. $${providers?.spent.toFixed(2)} of $${providers?.budget} used.`,
               connected: !!providers,
             },
           ],
@@ -431,6 +531,17 @@ export function Workspace() {
       ];
       return <Connect sections={sections} />;
     }
+    if (page === 7)
+      return (
+        <People
+          people={people}
+          me={me.user}
+          manages={workspace.role === "owner"}
+          link={link}
+          onRole={changeRole}
+          onInvite={invite}
+        />
+      );
     if (!id)
       return (
         <AppShell>

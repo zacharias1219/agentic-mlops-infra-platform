@@ -9,7 +9,7 @@ def signin():
     client = httpx.Client(base_url=base, timeout=10)
     assert client.get("/api/me").status_code == 401
     password = Path(".local/workspace-password.txt").read_text().strip()
-    login = client.post("/api/login", json={"password": password})
+    login = client.post("/api/login", json={"name": "owner", "password": password})
     login.raise_for_status()
     header = login.headers["set-cookie"].lower()
     assert (
@@ -17,7 +17,9 @@ def signin():
         and "samesite=strict" in header
         and "max-age=28800" in header
     )
-    assert client.get("/api/me").json() == {"user": "owner"}
+    me = client.get("/api/me").json()
+    assert me["user"] == "owner"
+    client.headers["X-Workspace"] = me["workspaces"][0]["id"]
     return client
 
 
@@ -31,7 +33,7 @@ if __name__ == "__main__":
             == 401
         )
         assert (
-            visitor.post("/api/login", json={"password": "invalid"}).status_code == 401
+            visitor.post("/api/login", json={"name": "owner", "password": "invalid"}).status_code == 401
         )
         assert (
             visitor.post(

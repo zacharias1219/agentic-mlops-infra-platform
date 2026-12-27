@@ -8,6 +8,9 @@ export type ShellState = {
   groups: { label: string; items: NavItem[] }[];
   active: string;
   workspace: string;
+  workspaces: { id: string; name: string }[];
+  onWorkspace: (id: string) => void;
+  onCreate: () => void;
   workspaceMeta: string;
   user: string;
   runStatus: string;
@@ -48,9 +51,22 @@ export function AppShell({
   );
   return (
     <div className="shell">
-      <nav aria-label="Workspace">
+      <nav aria-label="Main">
         <header>
-          <b>{shell.workspace}</b>
+          <select
+            aria-label="Workspace"
+            value={shell.workspace}
+            onChange={(e) =>
+              e.target.value ? shell.onWorkspace(e.target.value) : shell.onCreate()
+            }
+          >
+            {shell.workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+            <option value="">New workspace…</option>
+          </select>
           <small>{shell.workspaceMeta}</small>
         </header>
         {shell.nav.map(link)}

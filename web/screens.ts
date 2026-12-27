@@ -4,6 +4,7 @@ export { Inbox } from "./ui/inbox";
 export { Flow } from "./ui/pipeline";
 export { Agents } from "./ui/agents";
 export { Evals } from "./ui/evals";
+export { People } from "./ui/people";
 export { Monitor } from "./ui/monitoring";
 export { AppShell, Shell } from "./ui/shell";
 export type { ShellState } from "./ui/shell";
