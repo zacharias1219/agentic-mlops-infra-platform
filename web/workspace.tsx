@@ -7,6 +7,7 @@ import {
   AiBrain01Icon,
   CheckmarkBadge01Icon,
   Analytics01Icon,
+  UserGroupIcon,
 } from "@hugeicons/core-free-icons";
 import {
   Home,
@@ -16,14 +17,16 @@ import {
   Agents,
   Evals,
   Monitor,
+  People,
   AppShell,
   Shell,
   type ShellState,
 } from "./screens";
-import { Button } from "./ui/controls";
+import { Button, TextField } from "./ui/controls";
 import type { Check } from "./ui/evals";
 import { activity } from "./activity";
-import { api } from "./main";
+import type { Invite, Person, Role } from "./ui/people";
+import { client, type Me, type Membership } from "./main";
 
 const pages = [
   "New request",
@@ -33,6 +36,7 @@ const pages = [
   "Agent activity",
   "Experiments",
   "Monitoring",
+  "People",
 ];
 const nav = [
   PencilEdit02Icon,
@@ -42,8 +46,8 @@ const nav = [
   AiBrain01Icon,
   CheckmarkBadge01Icon,
   Analytics01Icon,
+  UserGroupIcon,
 ].map((icon, i) => ({ icon, label: pages[i] }));
-const project = "Customer churn";
 const goal = "Predict which subscribers will cancel in the next 30 days.";
 const percent = (v: number) => (v == null ? "—" : +(100 * v).toFixed(1) + "%");
 const titles: Record<string, string> = {
@@ -57,15 +61,133 @@ function Detail({ value }: { value: any }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
 
-export function Workspace() {
-  const [page, go] = useState(0),
+function NewWorkspace({
+  canShare,
+  onCreate,
+}: {
+  canShare: boolean;
+  onCreate: (name: string, share: boolean) => void;
+}) {
+  const [name, setName] = useState(""),
+    [share, setShare] = useState(false);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onCreate(name, share);
+      }}
+    >
+      <h2>New workspace</h2>
+      <p>It starts empty, with the sample data. Only people you invite can see it.</p>
+      <TextField
+        aria-label="Workspace name"
+        placeholder="Name"
+        required
+        maxLength={60}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      {canShare && (
+        <p>
+          <label>
+            <input
+              type="checkbox"
+              checked={share}
+              onChange={(e) => setShare(e.target.checked)}
+            />{" "}
+            Let it use the AI key from .env, up to $1. Everyone who can approve runs
+            there can spend it.
+          </label>
+        </p>
+      )}
+      <Button type="submit">Create workspace</Button>
+    </form>
+  );
+}
+
+function Account({
+  user,
+  onSave,
+}: {
+  user: string;
+  onSave: (current: string, password: string) => void;
+}) {
+  const [current, setCurrent] = useState(""),
+    [password, setPassword] = useState("");
+  if (user === "owner")
+    return (
+      <>
+        <h2>Your account</h2>
+        <p>
+          To change your password, set OWNER_PASSWORD in the .env file and start the
+          platform again. That also signs you out everywhere.
+        </p>
+      </>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(current, password);
+      }}
+    >
+      <h2>Change your password</h2>
+      <TextField
+        aria-label="Current password"
+        autoComplete="current-password"
+        placeholder="Current password"
+        type="password"
+        required
+        value={current}
+        onChange={(e) => setCurrent(e.target.value)}
+      />
+      <TextField
+        aria-label="New password"
+        autoComplete="new-password"
+        placeholder="New password, 12 characters or more"
+        type="password"
+        minLength={12}
+        required
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      <p>This signs you out on your other devices.</p>
+      <Button type="submit">Change password</Button>
+    </form>
+  );
+}
+
+export function Workspace({
+  me,
+  workspace,
+  onOpen,
+  onReload,
+}: {
+  me: Me;
+  workspace: Membership;
+  onOpen: (id: string) => void;
+  onReload: (open?: string) => Promise<void>;
+}) {
+  const [api] = useState(() => client(workspace.id));
+  const storageKey = "request:" + workspace.id;
+  const [people, setPeople] = useState<Person[]>([]),
+    [invites, setInvites] = useState<Invite[]>([]),
+    [link, setLink] = useState<string>(),
+    [resetLink, setResetLink] = useState<string>();
+  const manages = workspace.role === "owner";
+  const readOnly = workspace.role === "viewer";
+  async function loadPeople() {
+    setPeople(await api("members"));
+    if (manages) setInvites(await api("invites"));
+  }
+  const [page, setPage] = useState(0),
     [item, set] = useState<any>(),
     [ids, list] = useState<string[]>([]);
   const [report, measure] = useState<any>({}),
-    [link, connect] = useState<any>(),
+    [connection, connect] = useState<any>(),
     [notice, say] = useState("");
   const [providers, provide] = useState<any>();
-  const [panel, open] = useState<ReactNode>(null);
+  const [panel, setPanel] = useState<ReactNode>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = item?.id,
     plan = item?.plan,
@@ -81,8 +203,19 @@ export function Workspace() {
   const paused = last?.paused || last?.receipt?.status === "unknown";
   const version = result("Register")?.version.split(":").at(-1) ?? "Local";
   const active = !!item?.approval && !finished && !paused;
+  // Count what the person asked for, so that a slow answer doesn't move them again.
+  const moves = useRef(0),
+    picks = useRef(0);
+  function go(n: number) {
+    moves.current++;
+    setPage(n);
+  }
+  function open(content: ReactNode) {
+    moves.current++;
+    setPanel(content);
+  }
   function close() {
-    open(null);
+    setPanel(null);
   }
   useEffect(() => {
     if (panel) dialog.current?.showModal();
@@ -104,23 +237,26 @@ export function Workspace() {
       go(n);
     } else if (label === "Tasks") go(3);
   }
-  function choose(r: any) {
+  /** Show a request once it loads. Whatever the person did meanwhile wins. */
+  async function choose(load: () => Promise<any>, since = moves.current) {
+    const pick = ++picks.current;
+    const r = await load();
+    if (pick !== picks.current) return;
     set(r);
     measure({});
-    localStorage.setItem("request", r.id);
-    go(r.plan.question ? 2 : 3);
-    close();
+    localStorage.setItem(storageKey, r.id);
+    if (since === moves.current) navigate(pages[r.plan.question ? 2 : 3]);
   }
-  async function select(k: string) {
-    choose(await api("requests/" + k));
-  }
+  const select = (k: string, since?: number) =>
+    choose(() => api("requests/" + k), since);
   useEffect(() => {
     act(async () => {
       provide(await api("providers"));
-      const keys = await api("requests");
-      list(keys);
-      const k = localStorage.getItem("request");
-      if (k && keys.includes(k)) await select(k);
+      const keys: string[] = await api("requests");
+      // Keep a request that was sent while this list was loading.
+      list((known) => [...new Set([...known, ...keys])]);
+      const k = localStorage.getItem(storageKey);
+      if (k && keys.includes(k) && !picks.current) await select(k, 0);
     });
   }, []);
   useEffect(() => {
@@ -151,11 +287,70 @@ export function Workspace() {
       ok = false;
     };
   }, [id, page, done]);
+  useEffect(() => {
+    if (page !== 7) return;
+    act(loadPeople);
+    // Someone may join through an invite while this page is open.
+    const timer = setInterval(() => loadPeople().catch(() => {}), 5000);
+    return () => clearInterval(timer);
+  }, [page]);
+  function changeRole(name: string, role: Role | null) {
+    act(async () => {
+      await api("members", { name, role });
+      if (name === me.user) await onReload();
+      if (name !== me.user || role) await loadPeople();
+    });
+  }
+  const invite = (role: Role) =>
+    act(async () => {
+      const { token } = await api("invites", { role });
+      setLink(location.origin + "/#invite=" + token);
+      await loadPeople();
+    });
+  const cancelInvite = (id: string) =>
+    act(async () => {
+      await api("invites/cancel", { id });
+      setLink(undefined);
+      await loadPeople();
+    });
+  const offerReset = (name: string) =>
+    act(async () => {
+      setResetLink(undefined);
+      const { token } = await api("resets", { name });
+      setResetLink(location.origin + "/#reset=" + token);
+    });
+  const account = () =>
+    open(
+      <Account
+        user={me.user}
+        onSave={(current, password) =>
+          act(async () => {
+            await api("password", { current, password });
+            close();
+          })
+        }
+      />,
+    );
+  const create = () =>
+    open(
+      <NewWorkspace
+        canShare={me.can_share_ai}
+        onCreate={(name, share_ai) =>
+          act(async () => {
+            const made = await api("workspaces", { name, share_ai });
+            localStorage.setItem("workspace", made.id);
+            await onReload(made.id);
+          })
+        }
+      />,
+    );
   const submit = (text: string) =>
     act(async () => {
-      const r = await api("requests", { goal: text });
-      list([r.id, ...ids]);
-      choose(r);
+      await choose(async () => {
+        const r = await api("requests", { goal: text });
+        list((known) => [r.id, ...known]);
+        return r;
+      });
     }, "Reading the request…");
   function send(text: string) {
     const shortcuts: Record<string, number> = {
@@ -204,7 +399,7 @@ export function Workspace() {
           cancellation caught and cost 2 per contact.{" "}
           {providers?.model === "offline-rules"
             ? "Fixed rules decide each step. No AI model is called."
-            : `${providers?.model} calls count against the shared $5 limit.`}{" "}
+            : `${providers?.model} calls count toward this workspace's limit: $${providers?.spent.toFixed(2)} of $${providers?.budget} used.`}{" "}
           No publication or promotion.
         </p>
         {paused && (
@@ -216,12 +411,13 @@ export function Workspace() {
           </p>
         )}
         <footer>
-          {!finished && !active && (
+          {readOnly && <p>Only members and owners can approve or stop runs.</p>}
+          {!readOnly && !finished && !active && (
             <Button onClick={() => permission()}>
               {item.approval ? "Resume checks" : "Approve and run"}
             </Button>
           )}
-          {active && (
+          {!readOnly && active && (
             <Button onClick={() => permission(true)}>Revoke permission</Button>
           )}
           {finished && (
@@ -245,7 +441,7 @@ export function Workspace() {
           {providers?.source}. Check {providers?.registry} separately. Nothing is
           created or uploaded.
         </p>
-        {link && <Detail value={link} />}
+        {connection && <Detail value={connection} />}
         <Button
           onClick={() =>
             act(async () => {
@@ -346,12 +542,19 @@ export function Workspace() {
     );
   }
   const shell: ShellState = {
-    nav: nav.slice(0, 2),
-    groups: [{ label: "Project · Synthetic", items: nav.slice(2) }],
+    nav: [nav[0], nav[1], nav[7]],
+    groups: [{ label: "Customer churn · Synthetic", items: nav.slice(2, 7) }],
     active: pages[page],
-    workspace: project,
-    workspaceMeta: "Private · Synthetic data",
-    user: "Owner",
+    workspace: workspace.id,
+    workspaces: me.workspaces,
+    onWorkspace: onOpen,
+    onCreate: create,
+    onAccount: account,
+    workspaceMeta:
+      workspace.role === "viewer"
+        ? "You can look, not change"
+        : "Private · You are " + (workspace.role === "owner" ? "an owner" : "a member"),
+    user: me.user,
     onNavigate: navigate,
     logout: () => act(async () => {
       await api("logout", {});
@@ -391,7 +594,7 @@ export function Workspace() {
             {
               name: providers?.source ?? "Data source",
               description: "Read synthetic subscription records.",
-              connected: link?.read === "verified" || !!result("Ingest"),
+              connected: connection?.read === "verified" || !!result("Ingest"),
             },
             {
               name: "DVC",
@@ -406,7 +609,7 @@ export function Workspace() {
             {
               name: providers?.registry ?? "Model registry",
               description: "Keep registered model versions.",
-              connected: link?.tracking?.login === true || !!result("Register"),
+              connected: connection?.tracking?.login === true || !!result("Register"),
             },
             {
               name: "MLflow",
@@ -422,8 +625,8 @@ export function Workspace() {
               name: providers?.model ?? "Agent model",
               description:
                 providers?.model === "offline-rules"
-                  ? "Fixed rules, no AI. Add an Anthropic or Groq key to use agents."
-                  : "Plans the steps and reviews each one.",
+                  ? "Fixed rules, no AI. This workspace has no AI key."
+                  : `Plans the steps and reviews each one. $${providers?.spent.toFixed(2)} of $${providers?.budget} used.`,
               connected: !!providers,
             },
           ],
@@ -431,6 +634,22 @@ export function Workspace() {
       ];
       return <Connect sections={sections} />;
     }
+    if (page === 7)
+      return (
+        <People
+          people={people}
+          me={me.user}
+          manages={manages}
+          link={link}
+          invites={invites}
+          resets={me.runs_platform}
+          resetLink={resetLink}
+          onCancel={cancelInvite}
+          onReset={offerReset}
+          onRole={changeRole}
+          onInvite={invite}
+        />
+      );
     if (!id)
       return (
         <AppShell>
@@ -693,13 +912,14 @@ export function Workspace() {
   return (
     <Shell.Provider value={shell}>
       {render()}
-      {notice && (
+      {notice && !panel && (
         <button className="notice" onClick={() => say("")}>
           {notice}
         </button>
       )}
       <dialog ref={dialog} onClose={close}>
         {panel}
+        {notice && <p role="status">{notice}</p>}
         <footer>
           <Button variant="secondary" onClick={close}>
             Close

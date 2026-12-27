@@ -1,47 +1,49 @@
 import re
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from api.agents.graph import arrange, plan, supervisor, SKILLS
-from api.db.store import approve, create, db, init, log, read
+from api.db.store import approve, belongs, create, db, log, permitted, read, workspace_of
 from api.jobs.execute import execute
 from api.jobs.stages import CATALOG, DEPENDENCIES, Steps, Operation
 from api.serving.local import MLflow
 from api.settings import model, registry, source
+from api.workspaces import Access, editor, member
 
 router = APIRouter()
 
 
 @router.get("/api/requests")
-def requests():
-    init()
+def requests(access: Access = Depends(member)):
     with db() as c:
         return [
             row[0]
             for row in c.execute(
-                "SELECT request FROM events WHERE data->>'step'='created' AND request IN (SELECT id FROM requests WHERE plan ? 'goal') ORDER BY seq DESC LIMIT 30"
+                "SELECT request FROM events WHERE data->>'step'='created' AND request IN (SELECT id FROM requests WHERE workspace=%s AND plan ? 'goal') ORDER BY seq DESC LIMIT 30",
+                (access.workspace,),
             )
         ]
 
 
 @router.get("/api/requests/{key}")
-def current(key: str):
-    if not re.fullmatch("[a-f0-9]{32}", key):
+def current(key: str, access: Access = Depends(member)):
+    # Another workspace's request looks the same as one that does not exist.
+    if not re.fullmatch("[a-f0-9]{32}", key) or not belongs(key, access.workspace):
         raise HTTPException(404)
-    try:
-        return read(key)
-    except TypeError:
-        raise HTTPException(404)
+    return read(key)
 
 
 @router.post("/api/requests")
-def new(body: dict):
-    init()
+def new(body: dict, access: Access = Depends(editor)):
+    workspace = access.workspace
     goal = str(body.get("goal", ""))[:500]
     if not re.search(r"cancel|churn|inactiv|lapse", goal, re.I):
         raise HTTPException(
             422, "The synthetic source supports subscription cancellation only."
         )
-    services = {"source": source().label, "registry": registry().label}
+    services = {
+        "source": source(workspace).label,
+        "registry": registry(workspace).label,
+    }
     capabilities = {
         name: dict(
             tool=services.get(tool, tool),
@@ -67,17 +69,21 @@ def new(body: dict):
         capacity=150,
     )
     if "steps" not in proposal:
-        return read(create(proposal))
+        return read(create(proposal, workspace, access.user))
     from psycopg.types.json import Jsonb
 
-    key = create(dict(goal=proposal["goal"], question="Preparing the plan"))
+    key = create(
+        dict(goal=proposal["goal"], question="Preparing the plan"),
+        workspace,
+        access.user,
+    )
     errors = []
 
     def record(event):
         errors.append(event.get("error"))
         log(event)
 
-    agent = model()
+    agent = model(workspace)
     ordered = arrange(agent, key, proposal["steps"], DEPENDENCIES, record)
     if ordered:
         proposal["steps"] = ordered
@@ -105,11 +111,17 @@ def work(key):
         ).fetchone()[0]:
             return
         try:
-            stages = Steps(key, source(), registry(), MLflow())
-            graph = supervisor(model(require_approval=True), log, SKILLS.parent / "v4")
+            workspace = workspace_of(key)
+            stages = Steps(key, workspace, MLflow(patience=60))
+            agent = model(workspace, require_approval=True)
+            graph = supervisor(agent, log, SKILLS.parent / "v4")
             for step in read(key)["plan"]["steps"]:
                 snapshot = read(key)
-                if snapshot["approval"] != snapshot["digest"]:
+                with db() as c:
+                    allowed = permitted(c, key)
+                if not allowed:
+                    if snapshot["approval"]:
+                        log(dict(request=key, step=step["name"], paused="Approver no longer has access"))
                     return
                 name = step["name"]
                 prior = snapshot["operations"].get(name)
@@ -170,16 +182,18 @@ def work(key):
 
 
 @router.post("/api/requests/{key}")
-def permission(key: str, body: dict, tasks: BackgroundTasks):
-    item = current(key)
+def permission(
+    key: str, body: dict, tasks: BackgroundTasks, access: Access = Depends(editor)
+):
+    item = current(key, access)
     if body.get("revoke") is True:
-        approve(key, None)
+        approve(key, None, by=access.user)
     elif (
         body.get("digest") == item["digest"]
         and body.get("consent") is True
         and "steps" in item["plan"]
     ):
-        approve(key, item["digest"])
+        approve(key, item["digest"], by=access.user)
         tasks.add_task(work, key)
     else:
         raise HTTPException(403)
@@ -187,7 +201,7 @@ def permission(key: str, body: dict, tasks: BackgroundTasks):
 
 
 @router.get("/api/requests/{key}/report")
-def measurements(key: str):
+def measurements(key: str, access: Access = Depends(member)):
     from api.jobs.report import report
 
-    return report(current(key))
+    return report(current(key, access), access.workspace)

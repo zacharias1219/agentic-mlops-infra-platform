@@ -21,6 +21,15 @@ class RateLimitError(Exception):
     """The provider's request or token limit is used up."""
 
 
+def spending(conn, workspace):
+    """What a workspace has spent, in micro-USD."""
+    return int(
+        conn.execute(
+            "SELECT coalesce(sum(cost),0) FROM calls WHERE workspace=%s", (workspace,)
+        ).fetchone()[0]
+    )
+
+
 class Paid:
     """Reserve the highest possible cost before each call, then record the actual cost."""
 
@@ -45,17 +54,10 @@ class Paid:
         reserve = self.price(len(json.dumps(prompt).encode()) * 2 + 2000, self.max_tokens)
         with db() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(483044)")
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS calls(id text PRIMARY KEY, request text, cost bigint, confirmed bool)"
-            )
             if self.require_approval:
-                from api.db.store import fingerprint
+                from api.db.store import permitted
 
-                row = conn.execute(
-                    "SELECT plan, approval FROM requests WHERE id=%s FOR UPDATE",
-                    (request,),
-                ).fetchone()
-                if not row or row[1] != fingerprint(row[0]):
+                if not permitted(conn, request):
                     raise PermissionError("Plan approval required")
             if conn.execute(
                 "SELECT 1 FROM calls WHERE request=%s AND NOT confirmed", (request,)
@@ -67,8 +69,16 @@ class Paid:
             )
             if spent + reserve > self.ceiling:
                 raise PermissionError("Allowance exhausted")
+            # Evaluations run outside any request and count toward the total only.
+            row = conn.execute(
+                "SELECT w.id, w.budget FROM requests r JOIN workspaces w ON w.id=r.workspace WHERE r.id=%s",
+                (request,),
+            ).fetchone()
+            if row and spending(conn, row[0]) + reserve > row[1]:
+                raise PermissionError("Workspace allowance exhausted")
             conn.execute(
-                "INSERT INTO calls VALUES (%s,%s,%s,false)", (key, request, reserve)
+                "INSERT INTO calls(id,request,cost,confirmed,workspace) VALUES (%s,%s,%s,false,%s)",
+                (key, request, reserve, row and row[0]),
             )
         try:
             reply, tokens_in, tokens_out = self.complete(prompt)

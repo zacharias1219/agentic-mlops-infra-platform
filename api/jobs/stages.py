@@ -1,7 +1,6 @@
 """Operations for one synthetic request. Only summarized evidence leaves a step."""
 
 import json
-from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
@@ -11,6 +10,7 @@ from api.ml.retrain import retrain
 from api.storage.snapshot import Dvc, sha
 from api.registry.models import verify
 from api.monitoring.signals import signals, quality, drift
+from api.settings import home, kit, registry, source
 
 # The tools "source" and "registry" are replaced by the configured provider's name.
 CATALOG = [
@@ -35,14 +35,17 @@ CATALOG = [
     ),
     ("Retrain", "scikit-learn", "Compare a later fit without promotion"),
 ]
-ROOT = Path(".local")
 
 
 class Steps:
-    def __init__(self, key, source, registry, serving):
-        self.root = ROOT / "requests" / key
+    """Every file, provider and measurement comes from the request's own workspace."""
+
+    def __init__(self, key, workspace, serving):
+        self.workspace, self.kit = workspace, kit(workspace)
+        self.root = home(workspace) / "requests" / key
         self.root.mkdir(exist_ok=True, parents=True)
-        self.source, self.registry, self.serving = source, registry, serving
+        self.source, self.registry = source(workspace), registry(workspace)
+        self.serving = serving
 
     def invoke(self, name):
         root = self.root
@@ -54,7 +57,7 @@ class Steps:
             )
             frame.to_csv(csv, index=False)
             # The registered model was fitted on this exact file.
-            manifest = json.loads((ROOT / "snapshot/manifest.json").read_text())
+            manifest = json.loads((self.kit.root / "snapshot/manifest.json").read_text())
             if sha(csv) != manifest["data.csv"]:
                 raise ValueError("Source changed")
             return dict(
@@ -80,9 +83,9 @@ class Steps:
         report = json.loads((frozen / "results.json").read_text())
         if name == "Evaluate":
             return report["test"]
-        receipt = json.loads((ROOT / "registration.json").read_text())
+        receipt = json.loads((self.kit.root / "registration.json").read_text())
         if name == "Register":
-            prior = json.loads((ROOT / "snapshot/results.json").read_text())
+            prior = json.loads((self.kit.root / "snapshot/results.json").read_text())
             if report != prior:
                 raise PermissionError("Changed candidate needs a new registration")
             self.registry.fetch(receipt, root / "download")
@@ -93,11 +96,11 @@ class Steps:
                 visibility=receipt["visibility"],
                 reused=True,
             )
-        live = json.loads((ROOT / "active.json").read_text())
+        live = json.loads((self.kit.root / "active.json").read_text())
         if live["version"] != receipt["artifact"]:
             raise PermissionError("Live version changed")
         if name == "Deploy":
-            verify(root / "download", receipt)
+            verify(root / "download", receipt, self.registry.project)
             return dict(
                 live=live["version"], destination=live["destination"], replaced=False
             )
@@ -108,7 +111,7 @@ class Steps:
             np.testing.assert_array_equal(values, model.predict(inputs))
             return dict(matched=len(values), version=live["version"])
         if name == "Monitor":
-            return signals()
+            return signals(self.workspace)
         if name == "Detect change":
             reference, later = [data[data.period == i] for i in (6, 7)]
             if not validate(later, "2025-11-01")["ready"]:

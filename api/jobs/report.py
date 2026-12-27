@@ -3,7 +3,6 @@
 import json
 import math
 import time
-from pathlib import Path
 
 import httpx
 import joblib
@@ -11,17 +10,19 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from api.ml.compare import FEATURES, metrics
+from api.settings import home, kit
 from api.storage.snapshot import sha
 
 
-def history():
+def history(workspace):
     end = int(time.time())
     values = []
     try:
         result = httpx.get(
             "http://127.0.0.1:18504/api/v1/query_range",
             params={
-                "query": "histogram_quantile(0.95,rate(prediction_seconds_bucket[1m]))",
+                "query": 'histogram_quantile(0.95,rate(prediction_seconds_bucket{workspace="%s"}[1m]))'
+                % workspace,
                 "start": end - 900,
                 "end": end,
                 "step": 15,
@@ -39,7 +40,7 @@ def history():
     return values
 
 
-def report(item):
+def report(item, workspace):
     operations = item["operations"]
 
     def result(stage):
@@ -47,9 +48,9 @@ def report(item):
 
     if operations.get("Evaluate", {}).get("status") != "done":
         return {}
-    root = Path(".local/requests") / item["id"] / "snapshot"
+    root = home(workspace) / "requests" / item["id"] / "snapshot"
     if not root.exists():
-        root = Path(".local/snapshot")
+        root = kit(workspace).root / "snapshot"
     manifest = json.loads((root / "manifest.json").read_text())
     for name in ["data.csv", "split.csv", "baseline.joblib", "challenger.joblib"]:
         if sha(root / name) != manifest[name]:
@@ -122,6 +123,6 @@ def report(item):
             .unstack(fill_value=0)
             .to_dict("list"),
             flagged=recent.groupby("batch").flag.sum().tolist(),
-            latency=history(),
+            latency=history(workspace),
         )
     return info

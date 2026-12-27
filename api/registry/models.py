@@ -20,8 +20,8 @@ def hashes(folder):
     return {str(p.relative_to(folder)): sha(p) for p in folder.rglob("*") if p.is_file()}
 
 
-def verify(folder, receipt):
-    if not re.fullmatch(re.escape(PROJECT) + r"/workspace-churn:v[0-9]+", receipt["artifact"]):
+def verify(folder, receipt, project=PROJECT):
+    if not re.fullmatch(re.escape(project) + r"/workspace-churn:v[0-9]+", receipt["artifact"]):
         raise PermissionError("Untrusted origin or mutable alias")
     if hashes(folder) != receipt["hashes"] or "model.pkl" not in receipt["hashes"]:
         raise ValueError("Artifact contents changed")
@@ -130,4 +130,4 @@ class Local:
     def fetch(self, receipt, destination):
         shutil.rmtree(destination, ignore_errors=True)
         shutil.copytree(self.root/receipt["version"], destination)
-        verify(destination, receipt)
+        verify(destination, receipt, self.project)

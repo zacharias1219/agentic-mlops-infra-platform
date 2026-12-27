@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from api.db.store import init, create, approve, fingerprint, read
+from api.auth import OWNER
+from api.db.store import MAIN, init, create, approve, fingerprint, read
 from api.jobs.execute import execute
 
 
@@ -31,16 +32,16 @@ class Receiver:
 def check(journal):
     init()
     plan = {"steps": [{"name": "fit"}]}
-    key = create(plan)
+    key = create(plan, MAIN, OWNER)
     tool = Receiver(journal)
     for permission in (None, fingerprint(plan)):
-        approve(key, permission)
+        approve(key, permission, by=OWNER)
         try:
             execute(key, "fit", tool, 1)
         except PermissionError:
             continue
         raise AssertionError("Unapproved operation")
-    approve(key, fingerprint(plan), 1)
+    approve(key, fingerprint(plan), 1, by=OWNER)
     worker = subprocess.run([sys.executable, __file__, key, str(journal)], timeout=15)
     assert worker.returncode == -signal.SIGKILL
     assert read(key)["operations"]["fit"]["status"] == "pending"

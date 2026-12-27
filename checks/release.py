@@ -4,6 +4,7 @@ import httpx
 import joblib
 import pandas as pd
 from workspace import signin
+from api.db.store import MAIN
 from api.registry.models import verify
 from api.serving.local import ROOT, switch, write, MLflow
 
@@ -21,7 +22,7 @@ write(old)
 ctx = ssl.create_default_context(cafile=str(ROOT/"cert.pem"))
 url = "https://127.0.0.1:18443/api/predict"
 assert httpx.post(url, json=records[:1], verify=ctx).status_code == 401
-client = httpx.Client(verify=ctx, cookies=signin().cookies, timeout=30)
+client = httpx.Client(verify=ctx, cookies=signin().cookies, headers={"X-Workspace": MAIN}, timeout=30)
 def live():
     response = client.post(url, json=records)
     response.raise_for_status()

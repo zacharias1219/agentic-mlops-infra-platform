@@ -1,6 +1,6 @@
 from typing import Protocol
 from psycopg.types.json import Jsonb
-from api.db.store import db, fingerprint, log
+from api.db.store import db, fingerprint, log, permitted
 
 
 class Tool(Protocol):
@@ -11,15 +11,15 @@ class Tool(Protocol):
 def execute(key, step, tool: Tool, cost=0):
     log(dict(request=key, step=step, attempt=True, cost=cost))
     with db() as c:
-        plan, approval, allowance = c.execute(
-            "SELECT plan,approval,allowance FROM requests WHERE id=%s FOR NO KEY UPDATE", (key,)).fetchone()
+        plan, allowance = c.execute(
+            "SELECT plan,allowance FROM requests WHERE id=%s FOR NO KEY UPDATE", (key,)).fetchone()
         op = fingerprint([key, step, plan])
         prior = c.execute("SELECT status,receipt FROM operations WHERE id=%s", (op,)).fetchone()
         if prior and prior[0] == "done":
             return prior[1]
         steps = [s["name"] for s in plan["steps"]]
         done = {r[0] for r in c.execute("SELECT step FROM operations WHERE request=%s AND status='done'", (key,))}
-        if (approval != fingerprint(plan) or step not in steps or not set(steps[:steps.index(step)]) <= done
+        if (not permitted(c, key) or step not in steps or not set(steps[:steps.index(step)]) <= done
                 or cost < 0 or (not prior and cost > allowance)):
             log(dict(request=key, step=step, permission="denied"))
             raise PermissionError("Check approval, prerequisites and allowance")

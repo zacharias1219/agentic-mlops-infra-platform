@@ -38,19 +38,21 @@ assert (state["route"], state["final"]) == ("training", "RUN")
 assert not any("error" in e or e.get("choice") == "invalid" for e in events)
 
 with patch.dict(os.environ, clear=True):
-    assert settings.source().label == "Sample database"
-    assert settings.registry().label == "Local registry"
-    assert settings.model().name == "offline-rules"
+    assert settings.environment_source().label == "Sample database"
+    assert settings.environment_registry().label == "Local registry"
+    assert settings.environment_model().name == "offline-rules"
+    assert settings.starter() == settings.environment_kit()
     os.environ["GROQ_API_KEY"] = "example"
-    assert settings.model().label == "Groq"
+    assert settings.environment_model().label == "Groq"
     os.environ["ANTHROPIC_API_KEY"] = "example"
-    assert settings.model().label == "Anthropic"
+    assert settings.environment_model().label == "Anthropic"
     os.environ["TIGER_READ_DSN"] = "postgresql://example"
-    assert settings.source().label == "Tiger Data"
+    assert settings.environment_source().label == "Tiger Data"
+    assert settings.starter() != settings.environment_kit()
     os.environ["WANDB_API_KEY"] = "example"
-    denied(RuntimeError, settings.registry)
+    denied(RuntimeError, settings.environment_registry)
     os.environ["WANDB_PROJECT"] = "example/churn"
-    assert settings.registry().label == "W&B"
+    assert settings.environment_registry().label == "W&B"
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)

@@ -15,6 +15,6 @@ def db(user="postgres"):
         host="db" if container else "127.0.0.1",
         port=5432 if container else 55435,
         user=user,
-        dbname="postgres",
+        dbname=os.getenv("DB_NAME", "postgres"),
         password=password,
     )

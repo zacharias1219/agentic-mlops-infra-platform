@@ -5,7 +5,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from api.agents.graph import SKILLS, supervisor
-from api.settings import model as configured
+from api.db.store import init
+from api.settings import environment_model as configured
 
 fixture = Path("fixtures/agent_cases.json")
 cases = json.loads(fixture.read_text())
@@ -16,6 +17,7 @@ output = Path(".local") / (
 output.mkdir(exist_ok=False)
 (output / "fixture.sha256").write_text(hashlib.sha256(fixture.read_bytes()).hexdigest())
 versions = sys.argv[2:] or ["v4"]
+init()
 model = configured()
 
 

@@ -8,18 +8,38 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), or D
 
 1. Copy `.env.example` to `.env`. Set `OWNER_PASSWORD` (12 characters or more) and `DB_PASSWORD`. Use letters and digits only, and keep `DB_PASSWORD` the same after the first start.
 2. Run `docker compose up --build`. The first build downloads several large packages and takes a few minutes.
-3. Open http://127.0.0.1:18180 and sign in with your `OWNER_PASSWORD`.
+3. Open http://127.0.0.1:18180 and sign in with the username `owner` and your `OWNER_PASSWORD`.
 4. Choose **Predict churn**, then **Review approvals**, then **Approve and run**.
 
-Stop with Ctrl+C. Your requests are kept for the next start. Sign in again after each restart.
+Stop with Ctrl+C. Your requests are kept for the next start. The owner signs in again after each restart.
+
+## Share it with other people
+
+Everything you make belongs to a **workspace**, and only its people can see it: requests, results, agent activity, approvals and spending. Switch or create workspaces at the top of the sidebar.
+
+Open **People** and choose **Create invite link** to add someone. The link works once, for 7 days, and they choose their own username and password. There is no open sign-up. While the platform runs only on your computer, the link works only on your computer. You can cancel an invite that nobody has used.
+
+Invited people change their password by choosing their name at the bottom of the sidebar. If someone forgets it, sign in as `owner`, open **People** and create a reset link for them. It works once, for 24 hours, and signs them out everywhere. Only the platform owner can do this. To change the owner's own password, edit `OWNER_PASSWORD` in `.env` and start again.
+
+| Role | Can do |
+|---|---|
+| Viewer | Look at everything in the workspace |
+| Member | Also make requests, and approve or stop runs |
+| Owner | Also invite people, change roles and remove people |
+
+Removing someone takes effect at once. A run they approved stops before its next step, and someone else can resume it.
+
+The accounts in `.env` belong to the first workspace, so invite people there only if they may use them. Other workspaces use the sample database, the local registry and the fixed rules. When you create a workspace as `owner`, you can let it spend up to $1 on your AI key.
+
+**Upgrading.** The first start after an update from a version without workspaces moves everything you have into the first workspace. Going back to the older version is not supported, so copy the data first if you may need to: `docker compose down`, then copy the `mlops-local_pg` and `mlops-local_runtime` volumes.
 
 ## Use your own accounts
 
-Each account is optional. Add it to `.env` and run `docker compose up` again.
+Each account is optional and is used by the first workspace. Add it to `.env` and run `docker compose up` again.
 
 | Setting | Without it | With it |
 |---|---|---|
-| `ANTHROPIC_API_KEY` or `GROQ_API_KEY` | Fixed rules approve each step. No AI is involved. | An AI model plans and reviews the steps, up to $5 in total. Anthropic uses Claude Haiku 4.5, Groq uses GPT-OSS 120B. |
+| `ANTHROPIC_API_KEY` or `GROQ_API_KEY` | Fixed rules approve each step. No AI is involved. | An AI model plans and reviews the steps, up to $5 in total for the whole platform. Anthropic uses Claude Haiku 4.5, Groq uses GPT-OSS 120B. |
 | `TIGER_READ_DSN` | A bundled sample database holds the data. | The data is read from your Tiger Data service. |
 | `WANDB_API_KEY` and `WANDB_PROJECT` | Models are registered on your computer. | Models and results are uploaded to your Weights & Biases project. |
 
@@ -37,13 +57,14 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 
 ## How it fits together
 
-- `api/setup.py` prepares a new workspace: sample data, first model and its registration.
-- `api/settings.py` picks the data source, model registry and AI model from `.env`.
+- `api/setup.py` prepares the platform: sample data, first model and its registration.
+- `api/auth.py` signs people in. `api/workspaces.py` decides who may do what in which workspace.
+- `api/settings.py` picks the data source, model registry and AI model for each workspace.
 - `api/jobs/stages.py` holds the 12 steps, `api/agents/` the agents and their instructions.
 - `web/ui/` holds the screens.
 
 The sample data is synthetic. From period 7 on, the app counts background refreshes as sessions, so the first model stops finding cancellations. That is what the drift check and retraining pick up.
 
-Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`.
+Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. It needs the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
 
 Original project notes: [hosted rehearsal](ops/README.md) · [pilot options](ops/PILOT.md) · [verification record](ops/VERIFICATION.md)

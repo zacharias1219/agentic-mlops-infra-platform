@@ -1,15 +1,18 @@
 import re
+import time
 import httpx
 from prometheus_client import Counter, Histogram
 
-calls = Counter("prediction_requests", "Prediction responses", ["status"])
-latency = Histogram("prediction_seconds", "Server response time")
+calls = Counter("prediction_requests", "Prediction responses", ["status", "workspace"])
+latency = Histogram("prediction_seconds", "Server response time", ["workspace"])
 
 
-def signals():
-    queries = {"success": 'prediction_requests_total{status="200"}',
-               "errors": 'sum(prediction_requests_total{status!="200"})',
-               "p95": "histogram_quantile(0.95,rate(prediction_seconds_bucket[1m]))",
+def signals(workspace):
+    """Traffic of one workspace. Availability describes the shared service."""
+    own = f'workspace="{workspace}"'
+    queries = {"success": f'prediction_requests_total{{status="200",{own}}}',
+               "errors": f'sum(prediction_requests_total{{status!="200",{own}}})',
+               "p95": f"histogram_quantile(0.95,rate(prediction_seconds_bucket{{{own}}}[1m]))",
                "availability": 'avg_over_time(up{job="prediction"}[5m])',
                "samples": 'count_over_time(up{job="prediction"}[5m])'}
     result = {}
@@ -46,10 +49,14 @@ async def measure(request, call_next):
     if request.url.path != "/api/predict":
         return await call_next(request)
     status = 500
+    request.state.workspace = None  # Set once membership is confirmed.
+    start = time.perf_counter()
     try:
-        with latency.time():
-            result = await call_next(request)
-            status = result.status_code
-            return result
+        result = await call_next(request)
+        status = result.status_code
+        return result
     finally:
-        calls.labels(str(status)).inc()
+        # Callers without access must not show up in anyone's numbers.
+        if workspace := request.state.workspace:
+            latency.labels(workspace).observe(time.perf_counter() - start)
+            calls.labels(str(status), workspace).inc()

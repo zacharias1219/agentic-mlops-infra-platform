@@ -163,8 +163,12 @@ select {
   background: white;
   border-right: 1px solid #e7e7e7;
 }
+.shell > nav > header select {
+  font-weight: 600;
+}
 .shell > nav > header {
   display: grid;
+  gap: 4px;
   margin-bottom: 12px;
   padding: 0 10px;
 }
@@ -202,6 +206,7 @@ figcaption {
   gap: 4px;
   margin-top: 18px;
 }
+.shell > nav > header select,
 .request-picker select {
   padding: 7px;
   border: 1px solid #ddd;
@@ -523,4 +528,12 @@ figure figcaption {
   .trace > div {
     grid-template-columns: 130px minmax(0, 1fr) 50px;
   }
+}
+dialog form {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.panel form .button {
+  white-space: nowrap;
 }
