@@ -1,6 +1,8 @@
 fastapi==0.168.1
 uvicorn==0.57.0
 psycopg[binary]==3.3.10
+certifi==2026.11.20
+cryptography==50.0.2
 httpx==0.28.1
 pandas==2.3.3
 wandb==0.31.3

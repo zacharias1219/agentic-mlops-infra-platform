@@ -1,3 +1,4 @@
+import { ReactNode } from "react";
 import { Button, Status } from "./controls";
 import { AppShell, useShell } from "./shell";
 
@@ -19,11 +20,14 @@ export function Connect({
   sources,
   onChoose,
   sections,
+  children,
 }: {
   sources: DataSource[];
   /** Missing for people who may not change the source. */
   onChoose?: (id: string) => void;
   sections: { label: string; items: Integration[] }[];
+  /** Shown between the data sources and the tools. */
+  children?: ReactNode;
 }) {
   const shell = useShell();
   return (
@@ -65,6 +69,7 @@ export function Connect({
           ))}
         </div>
       </section>
+      {children}
       {sections.map((section) => (
         <section key={section.label}>
           <h2>{section.label}</h2>

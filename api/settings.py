@@ -83,6 +83,9 @@ def sources(workspace):
         if not os.getenv("TIGER_READ_DSN"):
             del choices["built-in"]
         choices = {"environment": environment_source(), **choices}
+    connected = connected_source(workspace)
+    if connected:
+        choices["tiger"] = connected
     return choices
 
 
@@ -91,6 +94,16 @@ def chosen_source(workspace):
     if saved in choices:
         return saved
     return "built-in" if "built-in" in choices else "environment"
+
+
+def settle(workspace):
+    """Save the source in use after a connection changed. Without this, a source that went
+    away would come back into use by itself once it is connected again."""
+    with db() as conn:
+        conn.execute(
+            "UPDATE connections SET provider=%s WHERE workspace=%s AND kind='source'",
+            (chosen_source(workspace), workspace),
+        )
 
 
 def source(workspace):
@@ -121,6 +134,16 @@ def file_source():
     from api.connectors.source import Files
 
     return Files(ROOT / "files")
+
+
+def connected_source(workspace):
+    """The account an owner connected in the app, once its table can be used for a run."""
+    from api import vault
+    from api.connectors.tiger import PROVIDER, Account
+
+    found = vault.find(workspace, PROVIDER)
+    if found and found["settings"].get("fits"):
+        return Account(workspace, found["settings"])
 
 
 def builtin_registry():

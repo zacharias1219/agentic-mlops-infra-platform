@@ -40,8 +40,9 @@ def new(body: dict, access: Access = Depends(editor)):
         raise HTTPException(
             422, "The synthetic source supports subscription cancellation only."
         )
+    reads = source(workspace)
     services = {
-        "source": source(workspace).label,
+        "source": reads.label,
         "registry": registry(workspace).label,
     }
     capabilities = {
@@ -65,9 +66,11 @@ def new(body: dict, access: Access = Depends(editor)):
         goal="30-day cancellation"
         if "steps" in proposal
         else "Clarify subscription goal",
-        source="rehearsal.subscriptions",
+        source=reads.table,
         capacity=150,
     )
+    if reads.target:
+        proposal["reads_from"] = reads.target
     if "steps" not in proposal:
         return read(create(proposal, workspace, access.user))
     from psycopg.types.json import Jsonb
@@ -125,14 +128,18 @@ def work(key):
                     return
                 name = step["name"]
                 prior = snapshot["operations"].get(name)
-                if name == "Ingest" and not prior and step["tool"] != stages.source.label:
+                planned = (step["tool"], snapshot["plan"].get("reads_from"))
+                if name == "Ingest" and not prior and planned != (stages.source.label, stages.source.target):
                     # The approval names one source. Never read a different one with it.
+                    now = stages.source.label
+                    if now == step["tool"]:
+                        now = "another table in it"
                     log(
                         dict(
                             request=key,
                             step=name,
                             paused=f"The plan reads {step['tool']}, but this workspace now uses "
-                            f"{stages.source.label}. Switch back, or make a new request.",
+                            f"{now}. Switch back, or make a new request.",
                         )
                     )
                     return

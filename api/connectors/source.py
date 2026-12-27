@@ -33,6 +33,11 @@ class Source(ABC):
     protection: str  # What stops the platform from changing the data.
     records: str  # What lineage says about the origin.
     tables = (TABLE,)
+    target = None  # Set when the same source can point at different data.
+
+    @property
+    def table(self):
+        return self.tables[0]
 
     @abstractmethod
     def columns(self, table) -> dict[str, str]:
@@ -112,13 +117,19 @@ class Postgres(Source):
             raise PermissionError("Read-only session required")
         return conn
 
+    def parts(self, table):
+        """Schema and name."""
+        return table.split(".")
+
     def columns(self, table):
         with self.session() as conn:
-            # PostgreSQL lists only the columns that this role has a grant on.
+            # Only the columns that this role has a grant on.
             result = conn.execute(
-                "SELECT column_name, data_type FROM information_schema.columns "
-                "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
-                table.split("."),
+                "SELECT a.attname, format_type(a.atttypid, NULL) FROM pg_attribute a "
+                "JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace "
+                "WHERE n.nspname=%s AND c.relname=%s AND a.attnum>0 AND NOT a.attisdropped "
+                "AND has_column_privilege(c.oid, a.attnum, 'SELECT') ORDER BY a.attnum",
+                self.parts(table),
             )
             return {name: kind(data_type) for name, data_type in result}
 
@@ -128,7 +139,7 @@ class Postgres(Source):
         fields = FIELDS.split(",")
         query = sql.SQL("SELECT {} FROM {} ORDER BY {} LIMIT %s").format(
             sql.SQL(",").join(map(sql.Identifier, fields)),
-            sql.Identifier(*table.split(".")),
+            sql.Identifier(*self.parts(table)),
             sql.Identifier(ORDER),
         )
         with self.session() as conn:

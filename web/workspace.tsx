@@ -20,6 +20,7 @@ import {
   People,
   AppShell,
   Shell,
+  TigerAccount,
   type ShellState,
 } from "./screens";
 import { Button, TextField } from "./ui/controls";
@@ -322,11 +323,15 @@ export function Workspace({
       const { token } = await api("resets", { name });
       setResetLink(location.origin + "/#reset=" + token);
     });
+  async function loadSources() {
+    setSources(await api("sources"));
+    connect(undefined); // The last check may have been of another table.
+    provide(await api("providers"));
+  }
   const chooseSource = (id: string) =>
     act(async () => {
-      setSources(await api("sources", { id }));
-      connect(undefined); // The last check was of the other source.
-      provide(await api("providers"));
+      await api("sources", { id });
+      await loadSources();
     }, "Switching the data source…");
   const account = () =>
     open(
@@ -446,7 +451,7 @@ export function Workspace({
       <>
         <h2>{name}</h2>
         <p>
-          Read the schema and up to five rows from rehearsal.subscriptions in{" "}
+          Read the schema and up to five rows from {providers?.table} in{" "}
           {providers?.source}. Check {providers?.registry} separately. Nothing is
           created or uploaded.
         </p>
@@ -455,7 +460,7 @@ export function Workspace({
           onClick={() =>
             act(async () => {
               const r = await api("connect", {
-                table: "rehearsal.subscriptions",
+                table: providers?.table,
                 consent: true,
               });
               connect(r);
@@ -647,7 +652,9 @@ export function Workspace({
           sources={sources}
           onChoose={manages ? chooseSource : undefined}
           sections={sections}
-        />
+        >
+          <TigerAccount api={api} manages={manages} onChange={loadSources} />
+        </Connect>
       );
     }
     if (page === 7)
