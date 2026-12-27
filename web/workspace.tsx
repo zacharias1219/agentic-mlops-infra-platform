@@ -180,14 +180,14 @@ export function Workspace({
     setPeople(await api("members"));
     if (manages) setInvites(await api("invites"));
   }
-  const [page, go] = useState(0),
+  const [page, setPage] = useState(0),
     [item, set] = useState<any>(),
     [ids, list] = useState<string[]>([]);
   const [report, measure] = useState<any>({}),
     [connection, connect] = useState<any>(),
     [notice, say] = useState("");
   const [providers, provide] = useState<any>();
-  const [panel, open] = useState<ReactNode>(null);
+  const [panel, setPanel] = useState<ReactNode>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const id = item?.id,
     plan = item?.plan,
@@ -203,8 +203,19 @@ export function Workspace({
   const paused = last?.paused || last?.receipt?.status === "unknown";
   const version = result("Register")?.version.split(":").at(-1) ?? "Local";
   const active = !!item?.approval && !finished && !paused;
+  // Count what the person asked for, so that a slow answer doesn't move them again.
+  const moves = useRef(0),
+    picks = useRef(0);
+  function go(n: number) {
+    moves.current++;
+    setPage(n);
+  }
+  function open(content: ReactNode) {
+    moves.current++;
+    setPanel(content);
+  }
   function close() {
-    open(null);
+    setPanel(null);
   }
   useEffect(() => {
     if (panel) dialog.current?.showModal();
@@ -226,23 +237,26 @@ export function Workspace({
       go(n);
     } else if (label === "Tasks") go(3);
   }
-  function choose(r: any) {
+  /** Show a request once it loads. Whatever the person did meanwhile wins. */
+  async function choose(load: () => Promise<any>, since = moves.current) {
+    const pick = ++picks.current;
+    const r = await load();
+    if (pick !== picks.current) return;
     set(r);
     measure({});
     localStorage.setItem(storageKey, r.id);
-    go(r.plan.question ? 2 : 3);
-    close();
+    if (since === moves.current) navigate(pages[r.plan.question ? 2 : 3]);
   }
-  async function select(k: string) {
-    choose(await api("requests/" + k));
-  }
+  const select = (k: string, since?: number) =>
+    choose(() => api("requests/" + k), since);
   useEffect(() => {
     act(async () => {
       provide(await api("providers"));
-      const keys = await api("requests");
-      list(keys);
+      const keys: string[] = await api("requests");
+      // Keep a request that was sent while this list was loading.
+      list((known) => [...new Set([...known, ...keys])]);
       const k = localStorage.getItem(storageKey);
-      if (k && keys.includes(k)) await select(k);
+      if (k && keys.includes(k) && !picks.current) await select(k, 0);
     });
   }, []);
   useEffect(() => {
@@ -332,9 +346,11 @@ export function Workspace({
     );
   const submit = (text: string) =>
     act(async () => {
-      const r = await api("requests", { goal: text });
-      list([r.id, ...ids]);
-      choose(r);
+      await choose(async () => {
+        const r = await api("requests", { goal: text });
+        list((known) => [r.id, ...known]);
+        return r;
+      });
     }, "Reading the request…");
   function send(text: string) {
     const shortcuts: Record<string, number> = {

@@ -18,11 +18,22 @@ class Serving(Protocol):
 
 
 class MLflow:
+    def __init__(self, patience=0):
+        self.patience = patience  # Seconds to wait for a service that is still starting.
+
     def predict(self, slot, rows):
         if slot not in (18501, 18502):
             raise PermissionError("Only loopback test slots are available")
-        response = httpx.post(f"http://127.0.0.1:{slot}/invocations",
-                              json={"dataframe_records": rows}, timeout=10)
+        deadline = time.monotonic() + self.patience
+        while True:
+            try:
+                response = httpx.post(f"http://127.0.0.1:{slot}/invocations",
+                                      json={"dataframe_records": rows}, timeout=10)
+                break
+            except httpx.ConnectError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(1)
         response.raise_for_status()
         return response.json()["predictions"]
 

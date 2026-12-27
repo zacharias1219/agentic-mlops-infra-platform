@@ -112,7 +112,7 @@ def work(key):
             return
         try:
             workspace = workspace_of(key)
-            stages = Steps(key, workspace, MLflow())
+            stages = Steps(key, workspace, MLflow(patience=60))
             agent = model(workspace, require_approval=True)
             graph = supervisor(agent, log, SKILLS.parent / "v4")
             for step in read(key)["plan"]["steps"]:
