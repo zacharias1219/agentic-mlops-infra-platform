@@ -555,3 +555,31 @@ dialog form {
 .panel form .button {
   white-space: nowrap;
 }
+.tiger form.stack,
+.tiger .stack {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+  margin-top: 14px;
+}
+.tiger p {
+  margin: 0;
+}
+.tiger p + .actions,
+.tiger dl + p {
+  margin-top: 12px;
+}
+.tiger dd {
+  overflow-wrap: anywhere;
+}
+.tiger .scroll {
+  margin-top: 14px;
+  overflow-x: auto;
+}
+.tiger [role="status"] {
+  margin-top: 14px;
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

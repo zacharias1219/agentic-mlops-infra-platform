@@ -52,9 +52,7 @@ class Steps:
         csv = root / "source.csv"
         frozen = root / "snapshot"
         if name == "Ingest":
-            frame, lineage = self.source.snapshot(
-                "rehearsal.subscriptions", approved=True
-            )
+            frame, lineage = self.source.snapshot(self.source.table, approved=True)
             frame.to_csv(csv, index=False)
             # The registered model was fitted on this exact file.
             manifest = json.loads((self.kit.root / "snapshot/manifest.json").read_text())

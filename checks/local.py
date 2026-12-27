@@ -37,7 +37,11 @@ state = supervisor(Offline(), events.append, SKILLS.parent / "v4").invoke(
 assert (state["route"], state["final"]) == ("training", "RUN")
 assert not any("error" in e or e.get("choice") == "invalid" for e in events)
 
-with patch.dict(os.environ, clear=True), patch.object(settings, "provider", return_value="environment"):
+with (
+    patch.dict(os.environ, clear=True),
+    patch.object(settings, "provider", return_value="environment"),
+    patch.object(settings, "connected_source", return_value=None),
+):
     assert settings.source("main").label == "Sample database"
     assert settings.environment_source().label == "Sample database"
     assert settings.environment_registry().label == "Local registry"

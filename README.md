@@ -40,8 +40,25 @@ Open **Integrations** to see each data source and what it can do. A workspace ow
 - **Sample database** is the default.
 - **CSV file** holds the same sample table as a file, at `.local/files/rehearsal.subscriptions.csv` inside the app.
 - **Tiger Data** appears in the first workspace once `TIGER_READ_DSN` is set.
+- **Connected Tiger Data** appears once an owner connects an account, as described below.
 
 Every run records where its data came from. An approval covers the source named in its plan, so if you switch before a run starts, the run waits until you switch back. For now each source has to hold the sample table exactly, because the registered model was trained on it.
+
+### Connect your own Tiger Data account
+
+Any workspace owner can do this on **Integrations**, without touching `.env`:
+
+1. In your Tiger Data service, make a login that can only read. The page shows the SQL for it.
+2. Paste the service's connection string with that login. A login that can change anything is refused, and the message says what it could change.
+3. Choose a database, schema and table.
+4. If you want, allow a sample of up to five rows. It is shown to you once and not kept.
+5. Choose **Use Connected Tiger Data**. A table without the columns a run needs can be sampled, but not used.
+
+The same page tests the connection, replaces the login and disconnects it. A replacement is tried before the earlier login is deleted. Approvals name one table on one service, so they survive a new password but not a switch to other data.
+
+Logins are encrypted in the database. The key is in `.local/connections.key`, in the `runtime` volume, so back up both volumes together. If the key is lost, enter the connection string again. The app connects only to addresses under `cloud.timescale.com` and `cloud.tigerdata.com`, and only if the server's certificate is valid.
+
+Disconnecting deletes the login here. The app cannot delete it in Tiger Data, so remove it there too.
 
 To add a source in code, follow the note at the top of `api/connectors/source.py`. `checks/sources.py` runs the same tests against every source.
 
@@ -57,7 +74,7 @@ Each account is optional and is used by the first workspace. Add it to `.env` an
 
 **Groq** keys come from [console.groq.com](https://console.groq.com/keys). One pipeline run makes about 37 calls and takes a few minutes, because the app waits when it reaches Groq's per-minute limit. If your daily limit runs out, the run pauses and you can resume it later. See [your limits](https://console.groq.com/settings/limits).
 
-**Tiger Data** must hold the sample table first. Load it once with a connection string that can write:
+**Tiger Data**, here or connected in the app, must hold the sample table before a run can use it. Load it once with a connection string that can write:
 
 ```sh
 docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api.sample
@@ -72,12 +89,13 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 - `api/setup.py` prepares the platform: sample data, first model and its registration.
 - `api/auth.py` signs people in. `api/workspaces.py` decides who may do what in which workspace.
 - `api/connectors/source.py` defines what every data source must do.
+- `api/connectors/tiger.py` connects a workspace's own Tiger Data account. `api/vault.py` encrypts its login.
 - `api/settings.py` picks the data source, model registry and AI model for each workspace.
 - `api/jobs/stages.py` holds the 12 steps, `api/agents/` the agents and their instructions.
 - `web/ui/` holds the screens.
 
 The sample data is synthetic. From period 7 on, the app counts background refreshes as sessions, so the first model stops finding cancellations. That is what the drift check and retraining pick up.
 
-Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. Both need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
+Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. `python checks/tiger_account.py` tests connecting an account. All three need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
 
 Original project notes: [hosted rehearsal](ops/README.md) · [pilot options](ops/PILOT.md) · [verification record](ops/VERIFICATION.md)

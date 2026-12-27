@@ -41,6 +41,10 @@ from api.connectors.routes import router
 
 app.include_router(router, dependencies=[Depends(member)])
 
+from api.connectors.tiger import router as tiger
+
+app.include_router(tiger, dependencies=[Depends(member)])
+
 from api.serving.local import router as serving
 
 app.include_router(serving, dependencies=[Depends(member)])
