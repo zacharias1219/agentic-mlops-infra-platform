@@ -47,6 +47,10 @@ class Steps:
         self.source, self.registry = source(workspace), registry(workspace)
         self.serving = serving
 
+    def served(self):
+        """The registration of the model that the prediction service runs."""
+        return json.loads((self.kit.root / "registration.json").read_text())
+
     def invoke(self, name):
         root = self.root
         csv = root / "source.csv"
@@ -84,7 +88,8 @@ class Steps:
         report = json.loads((frozen / "results.json").read_text())
         if name == "Evaluate":
             return report["test"]
-        receipt = json.loads((self.kit.root / "registration.json").read_text())
+        served = self.served()
+        receipt = self.registry.receipt(served)
         if name == "Register":
             prior = json.loads((self.kit.root / "snapshot/results.json").read_text())
             if report != prior:
@@ -98,8 +103,10 @@ class Steps:
                 reused=True,
             )
         live = json.loads((self.kit.root / "active.json").read_text())
-        if live["version"] != receipt["artifact"]:
+        if live["version"] != served["artifact"]:
             raise PermissionError("Live version changed")
+        # A connected account holds a byte-for-byte copy, so name the model as it is called there.
+        live["version"] = receipt["artifact"]
         if name == "Deploy":
             verify(root / "download", receipt, self.registry.project)
             return dict(

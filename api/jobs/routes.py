@@ -40,9 +40,10 @@ def new(body: dict, access: Access = Depends(editor)):
         raise HTTPException(
             422, "The synthetic source supports subscription cancellation only."
         )
+    models = registry(workspace)
     services = {
         "source": source(workspace).label,
-        "registry": registry(workspace).label,
+        "registry": models.label,
     }
     capabilities = {
         name: dict(
@@ -68,6 +69,8 @@ def new(body: dict, access: Access = Depends(editor)):
         source="rehearsal.subscriptions",
         capacity=150,
     )
+    if models.target:
+        proposal["registers_in"] = models.target
     if "steps" not in proposal:
         return read(create(proposal, workspace, access.user))
     from psycopg.types.json import Jsonb
@@ -104,6 +107,15 @@ def new(body: dict, access: Access = Depends(editor)):
     return read(key)
 
 
+def other_registry(plan, registry):
+    """The approval names one registry and one place in it. Never use a different one with it."""
+    planned = next((s["tool"] for s in plan["steps"] if s["name"] == "Register"), None)
+    if (planned, plan.get("registers_in")) == (registry.label, registry.target):
+        return None
+    now = registry.label if registry.label != planned else "another place in it"
+    return f"The plan uses {planned}, but this workspace now uses {now}. Switch back, or make a new request."
+
+
 def work(key):
     with db() as lock:
         if not lock.execute(
@@ -136,6 +148,13 @@ def work(key):
                         )
                     )
                     return
+                if name in ("Register", "Deploy") and not prior:
+                    reason = other_registry(snapshot["plan"], stages.registry)
+                    if name == "Register" and not reason:
+                        reason = stages.registry.blocked(stages.served())
+                    if reason:
+                        log(dict(request=key, step=name, paused=reason))
+                        return
                 if prior and prior["status"] == "done":
                     continue
                 if not prior:

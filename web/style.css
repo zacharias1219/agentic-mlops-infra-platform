@@ -129,7 +129,7 @@ select {
   background: #eee;
   white-space: nowrap;
 }
-.status:is([data-state="done"], [data-state="pass"], [data-state="ready"], [data-state="in use"], [data-state="stable"]) {
+.status:is([data-state="done"], [data-state="pass"], [data-state="passed"], [data-state="ready"], [data-state="in use"], [data-state="stable"]) {
   background: #dff3e3;
   color: #0b5a1b;
 }
@@ -554,4 +554,35 @@ dialog form {
 }
 .panel form .button {
   white-space: nowrap;
+}
+.account form.stack,
+.account .stack {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+  margin-top: 14px;
+}
+.account p {
+  margin: 0;
+}
+.account p + .actions,
+.account dl + p,
+.account dl + dl,
+.account form p + p {
+  margin-top: 12px;
+}
+.account .actions + .stack,
+.account [role="status"] {
+  margin-top: 14px;
+}
+.account dd,
+.account td {
+  overflow-wrap: anywhere;
+}
+.account .tests {
+  margin-top: 18px;
+}
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

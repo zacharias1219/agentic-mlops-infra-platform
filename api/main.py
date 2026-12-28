@@ -41,6 +41,10 @@ from api.connectors.routes import router
 
 app.include_router(router, dependencies=[Depends(member)])
 
+from api.registry.account import router as wandb
+
+app.include_router(wandb, dependencies=[Depends(member)])
+
 from api.serving.local import router as serving
 
 app.include_router(serving, dependencies=[Depends(member)])
