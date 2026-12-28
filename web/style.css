@@ -582,6 +582,9 @@ dialog form {
 .account .tests {
   margin-top: 18px;
 }
+.account .tests .button {
+  white-space: nowrap;
+}
 .button:disabled {
   opacity: 0.5;
   cursor: default;
