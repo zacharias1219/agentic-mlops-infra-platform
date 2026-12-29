@@ -12,8 +12,18 @@ from api.storage.snapshot import sha
 
 
 class Registry(Protocol):
+    target = None  # The exact place in the account, when an owner chose it in the app.
+
     def publish(self, folder, metadata, visibility): ...
     def fetch(self, receipt, destination): ...
+
+    def receipt(self, served):
+        """This registry's record of the model in use."""
+        return served
+
+    def blocked(self, served):
+        """Why a run can't use this registry now, or None."""
+        return None
 
 
 def hashes(folder):
@@ -54,7 +64,7 @@ def package(root, folder):
                 code=revision())
 
 
-class Wandb:
+class Wandb(Registry):
     label = "W&B"
     project = PROJECT
     # A registry is shared with the organization. Without one the model stays in the project.
@@ -102,7 +112,7 @@ class Wandb:
         verify(destination, receipt)
 
 
-class Local:
+class Local(Registry):
     """Keep registered models in the workspace when no W&B account is configured."""
 
     label = "Local registry"

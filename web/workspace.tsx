@@ -20,6 +20,7 @@ import {
   People,
   AppShell,
   Shell,
+  WandbAccount,
   type ShellState,
 } from "./screens";
 import { Button, TextField } from "./ui/controls";
@@ -322,6 +323,10 @@ export function Workspace({
       const { token } = await api("resets", { name });
       setResetLink(location.origin + "/#reset=" + token);
     });
+  async function loadProviders() {
+    connect(undefined); // The last check was of the earlier registry.
+    provide(await api("providers"));
+  }
   const chooseSource = (id: string) =>
     act(async () => {
       setSources(await api("sources", { id }));
@@ -647,7 +652,9 @@ export function Workspace({
           sources={sources}
           onChoose={manages ? chooseSource : undefined}
           sections={sections}
-        />
+        >
+          <WandbAccount api={api} manages={manages} onChange={loadProviders} />
+        </Connect>
       );
     }
     if (page === 7)

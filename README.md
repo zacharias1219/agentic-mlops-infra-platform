@@ -45,6 +45,22 @@ Every run records where its data came from. An approval covers the source named 
 
 To add a source in code, follow the note at the top of `api/connectors/source.py`. `checks/sources.py` runs the same tests against every source.
 
+## Connect your own Weights & Biases account
+
+Any workspace owner can do this on **Integrations**, without touching `.env`:
+
+1. Paste an API key from your W&B user settings. A key can do everything its user can, so for a team a service account's key is the safer choice.
+2. Choose a team or account, a project, and optionally a registry collection for models. They have to exist in W&B already.
+3. Look at who can see that place, and approve it.
+4. If you want, run the four tests: tracking, upload, exact download and visibility. Tracking and upload each leave a small `connection-check` run in the project.
+5. Allow the upload of the model in use, then choose **Upload and use for new runs**. Each run then downloads that exact version from W&B and compares every file before going on.
+
+**Visibility.** Before every upload and download the app asks W&B who can see the place. If that differs from what an owner approved, nothing is transferred and runs wait until an owner approves it again. Making a project public in W&B is one example. Deleting a project and making another with the same name is another one.
+
+**Replacing and disconnecting.** A new key is tried before the earlier one is deleted, and approvals stay. Disconnecting deletes the key here and returns to the default registry. What was uploaded stays in W&B. Delete old keys in W&B too, because the app can't.
+
+Keys are encrypted in the database. The encryption key is in `.local/connections.key`, in the `runtime` volume, so back up both volumes together. If it is lost, enter the W&B key again. Only W&B's cloud is supported here, not a server of your own.
+
 ## Use your own accounts
 
 Each account is optional and is used by the first workspace. Add it to `.env` and run `docker compose up` again.
@@ -63,7 +79,7 @@ Each account is optional and is used by the first workspace. Add it to `.env` an
 docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api.sample
 ```
 
-**Weights & Biases** has to be set before the first start, because that is when the first model is registered. To switch later, reset the workspace.
+**Weights & Biases** in `.env` has to be set before the first start, because that is when the first model is registered. To switch later, reset the workspace.
 
 **Reset.** `docker compose down -v` deletes all local requests, data and models, so the next start begins fresh. It does not touch your accounts.
 
@@ -72,12 +88,13 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 - `api/setup.py` prepares the platform: sample data, first model and its registration.
 - `api/auth.py` signs people in. `api/workspaces.py` decides who may do what in which workspace.
 - `api/connectors/source.py` defines what every data source must do.
+- `api/registry/account.py` connects a workspace's own W&B account, and `api/registry/remote.py` talks to it in a separate process. `api/vault.py` encrypts its key.
 - `api/settings.py` picks the data source, model registry and AI model for each workspace.
 - `api/jobs/stages.py` holds the 12 steps, `api/agents/` the agents and their instructions.
 - `web/ui/` holds the screens.
 
 The sample data is synthetic. From period 7 on, the app counts background refreshes as sessions, so the first model stops finding cancellations. That is what the drift check and retraining pick up.
 
-Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. Both need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
+Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. `python checks/wandb_account.py` tests connecting a W&B account, against a stand-in or your own test server. All three need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
 
 Original project notes: [hosted rehearsal](ops/README.md) · [pilot options](ops/PILOT.md) · [verification record](ops/VERIFICATION.md)

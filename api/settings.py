@@ -60,7 +60,7 @@ def environment(workspace, kind):
 
 
 def kit(workspace):
-    return environment_kit() if environment(workspace, "registry") else starter()
+    return environment_kit() if chosen_registry(workspace) == "environment" else starter()
 
 
 def home(workspace):
@@ -97,10 +97,34 @@ def source(workspace):
     return sources(workspace)[chosen_source(workspace)]
 
 
+def default_registry(workspace):
+    from api.db.store import MAIN
+
+    return "environment" if workspace == MAIN else "built-in"
+
+
+def chosen_registry(workspace):
+    saved = provider(workspace, "registry")
+    if saved == "wandb":
+        return saved if connected_registry(workspace) else default_registry(workspace)
+    return "environment" if saved == "environment" else "built-in"
+
+
+def settle_registry(workspace):
+    """Save the registry in use after the W&B connection changed. Without this, an account that
+    was removed would come back into use by itself once it is connected again."""
+    with db() as conn:
+        conn.execute(
+            "UPDATE connections SET provider=%s WHERE workspace=%s AND kind='registry'",
+            (chosen_registry(workspace), workspace),
+        )
+
+
 def registry(workspace):
-    if environment(workspace, "registry"):
-        return environment_registry()
-    return builtin_registry()
+    chosen = chosen_registry(workspace)
+    if chosen == "wandb":
+        return connected_registry(workspace)
+    return environment_registry() if chosen == "environment" else builtin_registry()
 
 
 def model(workspace, require_approval=False):
@@ -121,6 +145,16 @@ def file_source():
     from api.connectors.source import Files
 
     return Files(ROOT / "files")
+
+
+def connected_registry(workspace):
+    """The W&B account an owner connected in the app, once it holds the model in use."""
+    from api import vault
+    from api.registry.account import PROVIDER, Connected
+
+    found = vault.find(workspace, PROVIDER)
+    if found and "model" in found["settings"]:
+        return Connected(workspace, found["settings"])
 
 
 def builtin_registry():

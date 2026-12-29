@@ -29,7 +29,12 @@ def init():
           author text NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
         CREATE TABLE IF NOT EXISTS connections(
           workspace text REFERENCES workspaces, kind text CHECK (kind IN ('source','registry','model')),
-          provider text NOT NULL CHECK (provider IN ('environment','built-in','file')), PRIMARY KEY(workspace, kind));
+          provider text NOT NULL CHECK (provider IN ('environment','built-in','file','wandb')), PRIMARY KEY(workspace, kind));
+        -- Logins entered in the app. Encrypted by api/vault.py.
+        CREATE TABLE IF NOT EXISTS credentials(
+          workspace text REFERENCES workspaces, provider text, secret bytea NOT NULL, settings jsonb NOT NULL,
+          author text NOT NULL REFERENCES accounts, at timestamptz NOT NULL DEFAULT clock_timestamp(),
+          PRIMARY KEY(workspace, provider));
 
         INSERT INTO accounts VALUES('owner','') ON CONFLICT DO NOTHING;
         WITH first AS (INSERT INTO workspaces(id,name) VALUES('main','Customer churn')
@@ -60,10 +65,10 @@ def init():
             """)
         allowed = c.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                             "WHERE conrelid='connections'::regclass AND conname='connections_provider_check'").fetchone()
-        if allowed and "file" not in allowed[0]:  # Made before CSV files could be chosen.
+        if allowed and "wandb" not in allowed[0]:  # Made before every provider could be chosen.
             c.execute("""
             ALTER TABLE connections DROP CONSTRAINT connections_provider_check,
-              ADD CONSTRAINT connections_provider_check CHECK (provider IN ('environment','built-in','file'))""")
+              ADD CONSTRAINT connections_provider_check CHECK (provider IN ('environment','built-in','file','wandb'))""")
 
 
 def fingerprint(plan):
