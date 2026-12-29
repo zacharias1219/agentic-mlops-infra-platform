@@ -27,7 +27,7 @@ COLLECTION = """query($entity: String!, $project: String!, $name: String!) {
   project(name: $project, entityName: $entity) { artifactCollection(name: $name) { __typename } }
 }"""
 MOST = 1000
-PATIENCE = 45  # Seconds. W&B's cloud needs a moment before it shows a new run.
+PATIENCE = 120  # Seconds. W&B's cloud took almost 60 to show the value of a new run.
 
 
 class Problem(Exception):
@@ -143,16 +143,17 @@ def track(api, task):
     with run(task) as active:
         active.log(dict(check=1))
         path, url = active.path, active.url
-    for wait in (*[3] * (PATIENCE // 3), None):
+    until = time.monotonic() + PATIENCE
+    while True:
         try:
             if api.run(path).summary.get("check") == 1:
                 return dict(run=url)
         except RunNotFoundError:
             pass
-        if wait:
-            time.sleep(wait)
-            api.flush()  # Or the same answer comes back from memory.
-    raise Problem("tracking")
+        if time.monotonic() >= until:
+            raise Problem("tracking")
+        time.sleep(3)
+        api.flush()  # Or the same answer comes back from memory.
 
 
 def upload(api, task):

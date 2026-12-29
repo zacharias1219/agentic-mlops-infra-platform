@@ -150,7 +150,7 @@ class Real:
 
 
 def slow_answers():
-    """W&B's cloud can take a few seconds to show a run that was just recorded."""
+    """W&B's cloud took almost a minute to show the value of a run that was just recorded."""
     from contextlib import nullcontext
     from types import SimpleNamespace as Some
 
@@ -161,28 +161,33 @@ def slow_answers():
     missing = RunNotFoundError("Could not find run")
     active = Some(path="team/churn/1", url="link", log=lambda values: None)
 
-    def track(*answers):
-        waits, left = [], list(answers)
+    def track(shown, before={}):
+        """The value is there after so many seconds. Until then the answer is something else."""
+        clock = [0]
+
+        def sleep(seconds):
+            clock[0] += seconds
 
         def run(path):
-            answer = left.pop(0) if len(left) > 1 else left[0]
+            clock[0] += 1  # Asking takes time too.
+            answer = before if clock[0] < shown else {"check": 1}
             if isinstance(answer, Exception):
                 raise answer
             return Some(summary=answer)
 
         with (patch.object(remote, "guard"), patch.object(remote, "run", return_value=nullcontext(active)),
-              patch.object(remote.time, "sleep", waits.append)):
-            return remote.track(Some(run=run, flush=lambda: None), {}), waits
+              patch.object(remote, "time", Some(sleep=sleep, monotonic=lambda: clock[0]))):
+            try:
+                assert remote.track(Some(run=run, flush=lambda: None), {}) == {"run": "link"}
+                return clock[0]
+            except remote.Problem as exc:
+                assert str(exc) == "tracking"
+                assert clock[0] < 140, "Must end before the limit of the whole task"
 
-    assert track({"check": 1}) == ({"run": "link"}, [])
-    found, waits = track(missing, {}, {"check": 1})
-    assert found == {"run": "link"} and len(waits) == 2
-    for never in ({}, missing):
-        try:
-            track(never)
-            raise AssertionError("Passed without the value")
-        except remote.Problem as exc:
-            assert str(exc) == "tracking"
+    assert track(0) == 1
+    for before in ({}, missing):
+        assert 90 <= track(90, before) < 100
+        assert track(1000, before) is None, "Passed without the value"
 
 
 slow_answers()

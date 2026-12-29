@@ -345,7 +345,7 @@ def test(body: dict, access: Access = Depends(owner)):
             note = account.changed()
         elif name == "tracking":
             note = None
-            account.call("track", 120)
+            account.call("track", 200)
         else:
             with TemporaryDirectory() as folder:
                 if name == "upload":

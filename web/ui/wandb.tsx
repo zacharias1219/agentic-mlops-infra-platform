@@ -29,7 +29,7 @@ type Places = {
 type Look = { place: Place; seen: unknown; audience: Audience };
 
 const tests = [
-  ["tracking", "Tracking", "Records one test run and reads it back."],
+  ["tracking", "Tracking", "Records one test run and reads it back. This can take two minutes."],
   ["upload", "Upload", "Stores a small test file as a new version."],
   ["download", "Exact download", "Fetches that version and compares its contents."],
   ["visibility", "Visibility", "Compares who can see it with what you approved. Writes nothing."],
@@ -136,7 +136,7 @@ export function WandbAccount({
       await changed(await api("wandb/place", { place: look!.place, seen: look!.seen, consent: true }));
     });
   const test = (name: string) =>
-    act("Testing. This can take a minute…", async () => {
+    act("Testing. This can take two minutes…", async () => {
       setState(await api("wandb/test", { name }));
     });
   const use = () =>
