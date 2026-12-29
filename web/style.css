@@ -589,3 +589,74 @@ dialog form {
   opacity: 0.5;
   cursor: default;
 }
+.status:is([data-state="no problems found"]) {
+  background: #dff3e3;
+  color: #0b5a1b;
+}
+.status:is([data-state="needs attention"], [data-state="look at this"]) {
+  background: #fdeedd;
+  color: #7d4300;
+}
+.status:is([data-state="not ready"], [data-state="must fix"]) {
+  background: #fbe0e0;
+  color: #8c1c1c;
+}
+.data {
+  min-width: 0;
+}
+.data .panel:first-child {
+  margin-top: 0;
+}
+.data .panel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+.data h2,
+.tree button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tree button small {
+  white-space: nowrap;
+}
+.data .choices {
+  flex-wrap: wrap;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.data .choices label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.data .choices select {
+  max-width: 100%;
+  padding: 7px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  background: white;
+}
+.findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.findings li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f0f0f0;
+  overflow-wrap: anywhere;
+}
+.findings .status {
+  align-self: start;
+}
+.findings p {
+  margin: 0;
+}
+.scroll {
+  overflow-x: auto;
+}
