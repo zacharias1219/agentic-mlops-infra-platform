@@ -19,11 +19,12 @@ export function client(workspace?: string): Api {
   return async (path, body) => {
     const headers: Record<string, string> = {};
     if (workspace) headers["X-Workspace"] = workspace;
-    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const file = body instanceof Blob; // A file is sent as it is.
+    if (body !== undefined && !file) headers["Content-Type"] = "application/json";
     const r = await fetch("/api/" + path, {
       method: body === undefined ? "GET" : "POST",
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: file ? body : body === undefined ? undefined : JSON.stringify(body),
     });
     if (!r.ok) {
       const { detail } = await r.json().catch(() => ({}));

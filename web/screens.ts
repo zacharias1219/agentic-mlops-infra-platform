@@ -1,5 +1,6 @@
 export { Home } from "./ui/home";
 export { Connect } from "./ui/integrations";
+export { Data } from "./ui/data";
 export { WandbAccount } from "./ui/wandb";
 export { Inbox } from "./ui/inbox";
 export { Flow } from "./ui/pipeline";

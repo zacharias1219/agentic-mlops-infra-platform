@@ -78,7 +78,7 @@ def sources(workspace):
     """
     from api.db.store import MAIN
 
-    choices = {"built-in": builtin_source(), "file": file_source()}
+    choices = {"built-in": builtin_source(), "file": file_source(workspace)}
     if workspace == MAIN:
         if not os.getenv("TIGER_READ_DSN"):
             del choices["built-in"]
@@ -141,10 +141,11 @@ def builtin_source():
     return Bundled()
 
 
-def file_source():
+def file_source(workspace=None):
+    """The sample table, and the files that people added to this workspace."""
     from api.connectors.source import Files
 
-    return Files(ROOT / "files")
+    return Files(ROOT / "files", home(workspace) / "uploads" if workspace else None)
 
 
 def connected_registry(workspace):

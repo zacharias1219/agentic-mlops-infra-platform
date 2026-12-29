@@ -45,6 +45,21 @@ Every run records where its data came from. An approval covers the source named 
 
 To add a source in code, follow the note at the top of `api/connectors/source.py`. `checks/sources.py` runs the same tests against every source.
 
+## Check whether your data can teach a prediction
+
+Open **Data** to see every table the data source lets this workspace read, with column types and keys. Tables and columns the login has no right to read are not listed. Choose a table and **Allow and check** to find out:
+
+- which column could be the outcome, and whether it is missing, always the same or not known yet
+- which columns give the answer away, such as a cancellation date when you predict cancellation
+- which dates the table covers
+- missing, blank, repeated and wrongly stored values
+
+You can choose another outcome or date and check again. The findings are common problems, not proof that the data is good.
+
+To check a file of your own, switch the source to **CSV file** and choose **Add a CSV file** on the same page. Files can be up to 20 MB and 200 columns, and a workspace holds 20. Each workspace sees only its own. They are kept in the `runtime` volume until someone removes them.
+
+A check reads at most 10,000 rows and doesn't keep them. A database also counts all rows and finds the first and last dates, if that takes under 15 seconds. The results hold counts, shares, column names and date ranges, no other contents. Nothing from this page is sent to an AI model. Runs still use the sample subscriptions.
+
 ## Connect your own Weights & Biases account
 
 Any workspace owner can do this on **Integrations**, without touching `.env`:
@@ -88,6 +103,7 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 - `api/setup.py` prepares the platform: sample data, first model and its registration.
 - `api/auth.py` signs people in. `api/workspaces.py` decides who may do what in which workspace.
 - `api/connectors/source.py` defines what every data source must do.
+- `api/ml/readiness.py` judges a table it has never seen. `api/connectors/data.py` feeds it.
 - `api/registry/account.py` connects a workspace's own W&B account, and `api/registry/remote.py` talks to it in a separate process. `api/vault.py` encrypts its key.
 - `api/settings.py` picks the data source, model registry and AI model for each workspace.
 - `api/jobs/stages.py` holds the 12 steps, `api/agents/` the agents and their instructions.
@@ -95,6 +111,6 @@ docker compose run --rm -e SAMPLE_WRITE_DSN="postgresql://..." app python -m api
 
 The sample data is synthetic. From period 7 on, the app counts background refreshes as sessions, so the first model stops finding cancellations. That is what the drift check and retraining pick up.
 
-Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. `python checks/wandb_account.py` tests connecting a W&B account, against a stand-in or your own test server. All three need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
+Checks that need no accounts: `python -m checks.local` (Python 3.12 with `api/requirements.txt`) and `npm --prefix web test`. `python checks/isolation.py` tests two people against each other's workspaces. `python checks/sources.py` tests the data sources. `python checks/discovery.py` tests finding and judging tables, with two unrelated datasets. `python checks/wandb_account.py` tests connecting a W&B account, against a stand-in or your own test server. All four need the database from `ops/compose up -d db` and `export PYTHONPATH="$PWD"`.
 
 Original project notes: [hosted rehearsal](ops/README.md) · [pilot options](ops/PILOT.md) · [verification record](ops/VERIFICATION.md)

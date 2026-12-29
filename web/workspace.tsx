@@ -8,10 +8,12 @@ import {
   CheckmarkBadge01Icon,
   Analytics01Icon,
   UserGroupIcon,
+  Database01Icon,
 } from "@hugeicons/core-free-icons";
 import {
   Home,
   Connect,
+  Data,
   Inbox,
   Flow,
   Agents,
@@ -39,6 +41,7 @@ const pages = [
   "Experiments",
   "Monitoring",
   "People",
+  "Data",
 ];
 const nav = [
   PencilEdit02Icon,
@@ -49,6 +52,7 @@ const nav = [
   CheckmarkBadge01Icon,
   Analytics01Icon,
   UserGroupIcon,
+  Database01Icon,
 ].map((icon, i) => ({ icon, label: pages[i] }));
 const goal = "Predict which subscribers will cancel in the next 30 days.";
 const percent = (v: number) => (v == null ? "—" : +(100 * v).toFixed(1) + "%");
@@ -562,7 +566,7 @@ export function Workspace({
     );
   }
   const shell: ShellState = {
-    nav: [nav[0], nav[1], nav[7]],
+    nav: [nav[0], nav[1], nav[8], nav[7]],
     groups: [{ label: "Customer churn · Synthetic", items: nav.slice(2, 7) }],
     active: pages[page],
     workspace: workspace.id,
@@ -657,6 +661,15 @@ export function Workspace({
         </Connect>
       );
     }
+    if (page === 8)
+      return (
+        <Data
+          key={sources.find((s) => s.current)?.id}
+          api={api}
+          readOnly={readOnly}
+          manages={manages}
+        />
+      );
     if (page === 7)
       return (
         <People
