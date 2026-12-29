@@ -149,6 +149,43 @@ class Real:
         return self.actual(key, action, seconds, **task)
 
 
+def slow_answers():
+    """W&B's cloud can take a few seconds to show a run that was just recorded."""
+    from contextlib import nullcontext
+    from types import SimpleNamespace as Some
+
+    from wandb.apis.public.runs import RunNotFoundError
+
+    from api.registry import remote
+
+    missing = RunNotFoundError("Could not find run")
+    active = Some(path="team/churn/1", url="link", log=lambda values: None)
+
+    def track(*answers):
+        waits, left = [], list(answers)
+
+        def run(path):
+            answer = left.pop(0) if len(left) > 1 else left[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return Some(summary=answer)
+
+        with (patch.object(remote, "guard"), patch.object(remote, "run", return_value=nullcontext(active)),
+              patch.object(remote.time, "sleep", waits.append)):
+            return remote.track(Some(run=run, flush=lambda: None), {}), waits
+
+    assert track({"check": 1}) == ({"run": "link"}, [])
+    found, waits = track(missing, {}, {"check": 1})
+    assert found == {"run": "link"} and len(waits) == 2
+    for never in ({}, missing):
+        try:
+            track(never)
+            raise AssertionError("Passed without the value")
+        except remote.Problem as exc:
+            assert str(exc) == "tracking"
+
+
+slow_answers()
 with database("password of the owner") as conn:
     from fastapi.testclient import TestClient
     from api import settings, setup, vault

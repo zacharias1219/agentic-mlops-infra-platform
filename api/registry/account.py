@@ -6,6 +6,7 @@ every upload and download, so a project that became public is never used by surp
 
 from datetime import datetime, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -25,6 +26,7 @@ from api.registry.remote import NAME, TEST
 from api.workspaces import Access, member, owner
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 PROVIDER = "wandb"
 SERVER = None  # The W&B library's own default, which is W&B's cloud.
 KEY = re.compile(r"[A-Za-z0-9_-]{40,200}")
@@ -43,6 +45,7 @@ PROBLEMS = {
     "registry": "This key can't open that registry.",
     "registry read-only": "This key can only read that registry, so nothing can be added to it.",
     "collection": "That registry has no such collection for models.",
+    "tracking": "W&B recorded the test run but didn't show its value yet. Try again in a minute.",
     "link": "W&B stored the model but didn't add it to the registry.",
     "access": "Who can see it has changed in W&B. Review it first.",
     "version": "W&B returned another version than the one that was uploaded.",
@@ -85,6 +88,8 @@ def call(key, action, seconds=60, **task):
                 pass
             worker.wait()
     if "problem" in reply:
+        if "kind" in reply:  # Only the type. The text can repeat private values.
+            log.warning("W&B task %s failed: %s", action, reply["kind"])
         raise Failed(reply["problem"])
     return reply["answer"]
 
@@ -340,7 +345,7 @@ def test(body: dict, access: Access = Depends(owner)):
             note = account.changed()
         elif name == "tracking":
             note = None
-            account.call("track")
+            account.call("track", 120)
         else:
             with TemporaryDirectory() as folder:
                 if name == "upload":

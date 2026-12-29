@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 NAME = "workspace-churn"  # The registered model.
 TEST = "connection-check"  # What the tests in the app upload.
@@ -26,6 +27,7 @@ COLLECTION = """query($entity: String!, $project: String!, $name: String!) {
   project(name: $project, entityName: $entity) { artifactCollection(name: $name) { __typename } }
 }"""
 MOST = 1000
+PATIENCE = 45  # Seconds. W&B's cloud needs a moment before it shows a new run.
 
 
 class Problem(Exception):
@@ -134,14 +136,23 @@ def run(task):
 
 
 def track(api, task):
-    """Record a value and read it back."""
+    """Record a value and read it back. The recorded run stays, so only the reading is repeated."""
+    from wandb.apis.public.runs import RunNotFoundError
+
     guard(api, task)
     with run(task) as active:
         active.log(dict(check=1))
         path, url = active.path, active.url
-    if api.run(path).summary.get("check") != 1:
-        raise Problem("other")
-    return dict(run=url)
+    for wait in (*[3] * (PATIENCE // 3), None):
+        try:
+            if api.run(path).summary.get("check") == 1:
+                return dict(run=url)
+        except RunNotFoundError:
+            pass
+        if wait:
+            time.sleep(wait)
+            api.flush()  # Or the same answer comes back from memory.
+    raise Problem("tracking")
 
 
 def upload(api, task):
